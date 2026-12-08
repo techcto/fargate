@@ -69,13 +69,33 @@
   },
   "production_platform_configuration": "Verified parameters and outputs unchanged",
   "release": {
-    "tag_pushed": false,
-    "public_catalog_version_imported": false,
-    "required_ci_configuration": "FARGATE_ROUTER_REPOSITORY must name the approved publisher-account CloudFormation-owned registry before the next tag"
+    "tag_pushed": true,
+    "tag": "v0.1.17",
+    "public_catalog_version_imported": true,
+    "pipeline": "https://github.com/techcto/fargate/actions/runs/48151906270",
+    "result": "success",
+    "workflow": "Original four release steps; existing Kubernetes seller repository publishing pattern",
+    "bootstrap_workflow": false,
+    "router_repository": "951157235292.dkr.ecr.us-east-1.amazonaws.com/solodev/fargate-apphub-router",
+    "direct_pull_account": "501911125390"
   },
   "remaining_before_customer_migration": [
     "Sustained load and failover/autoscaling testing",
     "Real application attachment and CDN/domain cutover review"
   ],
-  "test_resources_left_running": true
+  "test_resources_left_running": false,
+  "cleanup": {
+    "checked_at_utc": "2026-12-08T20:16:54.006073+00:00",
+    "stacks": [
+      "apphub-routing-probe-a",
+      "apphub-routing-probe-b",
+      "apphub-routing-probe-c",
+      "apphub-routing-probe-d",
+      "apphub-routing-test",
+      "apphub-routing-test-assets"
+    ],
+    "status": "DELETE_COMPLETE",
+    "test_deployment_objects_removed": 6,
+    "production_changed": false
+  }
 }

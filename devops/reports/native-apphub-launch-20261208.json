@@ -1,0 +1,40 @@
+{
+  "checked_at_utc": "2026-12-08T20:33:13.264141+00:00",
+  "launch_path": "Native Cloud catalog purchase and cluster configuration; Cloud-managed reviewed CREATE change set",
+  "organization": "solodev",
+  "organization_id": "44444444-4444-4444-8444-444444444444",
+  "catalog_item": "fargate-app-hub",
+  "catalog_version": "0.1.17",
+  "cluster_id": "51eb9068-3b24-48a1-98de-2136bb133b4d",
+  "cluster_name": "solodev-apphub-routing",
+  "cloud_status": "live",
+  "cloud_url": "https://cloud.spacemade.com/o/solodev/infrastructure/clusters/solodev-apphub-routing",
+  "aws_account": "501911125390",
+  "region": "us-east-1",
+  "stack_id": "arn:aws:cloudformation:us-east-1:501911125390:stack/solodev-apphub-routing/501459c0-f345-11f1-806d-0affe4c16f09",
+  "stack_status": "CREATE_COMPLETE",
+  "router_image": "951157235292.dkr.ecr.us-east-1.amazonaws.com/solodev/fargate-apphub-router@sha256:374667153f9980e7d7dcf040dab50cc95d240b4cd9f6ce0e18ccf0387bf7a20a",
+  "routing": {
+    "capability": "private-discovery-v1",
+    "healthy_private_routers": 2,
+    "availability_zones": 2,
+    "shared_listener_rules": 1,
+    "shared_target_groups": 1,
+    "min_tasks": 2,
+    "max_tasks": 4,
+    "max_services": 250,
+    "cdn_hostname_override_enabled": false
+  },
+  "https_checks": {
+    "health": 200,
+    "unregistered_host": 404,
+    "forged_hostname_override": 403
+  },
+  "data_services": "None; no application data resources or backup stores provisioned",
+  "production_platform": "Verified unchanged parameters and outputs",
+  "test_cleanup": "All six disposable routing stacks DELETE_COMPLETE; six reviewed deployment artifacts removed",
+  "release_pipeline": "https://github.com/techcto/fargate/actions/runs/48151906270",
+  "release_result": "success",
+  "release_steps": "Original four steps preserved; no additional publisher bootstrap workflow or IAM changes",
+  "scope": "Native launch and smoke verification; sustained capacity and failover benchmarks remain separate"
+}
