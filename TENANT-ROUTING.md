@@ -12,21 +12,22 @@ No running application is migrated by these source changes.
 ## Platform configuration
 
 Publish the versioned platform artifacts using the existing release workflow.
-It packages the registration provider and both routing templates. Set the existing
-CloudFormation-owned registry URI in `FARGATE_ROUTER_REPOSITORY`; the release
+It packages the registration provider and both routing templates. The release
+uses the existing Kubernetes seller-publication pattern inside the original
+publish step: `solodev/fargate-apphub-router` in the authenticated seller account,
+or an explicit `FARGATE_ROUTER_REPOSITORY` override in that same account. The
 workflow builds and publishes `router-VERSION`, resolves its immutable digest,
 and embeds it as the platform template's `TenantRouterImage` default. The existing
 `cloud.yaml` buildspec binds the same `${Git.Version}` to the nested artifacts.
 Direct ALB and shared routing remain options on the same catalog item. The
-publisher does not create registries or deploy infrastructure.
-
-Before the first router release, run the separate **AppHub publisher registry
-change set** workflow with `operation=plan`. Review its single ECR repository
-addition and read-only customer pull policy, then run `operation=execute` for the
-same change set. This provisions `apphub-release-publisher` in the existing
-release-publisher account. The release workflow resolves its repository output
-automatically unless `FARGATE_ROUTER_REPOSITORY` explicitly overrides it.
-Publisher artifacts remain independent of customer clusters and test cleanup.
+publisher creates a missing publication repository only on an actual
+`RepositoryNotFoundException`, using immutable tags and scan-on-push. A configured
+`DIRECT_PULL_ACCOUNT_ID` receives only image-pull access; unrelated policy
+statements are preserved. The publisher uses its existing ECR permissions and
+does not request CloudFormation privileges. Customer clusters and applications
+still use reviewed CloudFormation lifecycle actions through Cloud. There is no
+separate publisher bootstrap workflow. Release artifacts remain independent of
+customer clusters and disposable tests.
 
 For a manual reviewed release, run `bin/publish-router.sh VERSION`, export
 `FARGATE_ROUTER_IMAGE` from `artifacts/router-image.txt`, then run
