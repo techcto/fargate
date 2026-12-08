@@ -1,0 +1,81 @@
+{
+  "checked_at_utc": "2026-12-08T19:39:04.823432+00:00",
+  "catalog_item": "fargate-app-hub",
+  "catalog_product_unchanged": true,
+  "region": "us-east-1",
+  "platform_stack": "apphub-routing-test",
+  "platform_status": "UPDATE_COMPLETE",
+  "artifact_version": "0.1.18",
+  "application_stacks": [
+    {
+      "stack": "apphub-routing-probe-c",
+      "status": "CREATE_COMPLETE"
+    },
+    {
+      "stack": "apphub-routing-probe-d",
+      "status": "UPDATE_ROLLBACK_COMPLETE"
+    }
+  ],
+  "topology": {
+    "healthy_router_replicas": 2,
+    "private_probe_services": 2,
+    "nondefault_listener_rules": 1,
+    "target_groups": 1,
+    "application_target_groups": 0
+  },
+  "http": {
+    "result": "PASS",
+    "requests": 200,
+    "concurrency": 20,
+    "checks": [
+      "valid TLS",
+      "two isolated private apps",
+      "canonical tenant identity",
+      "path/query forwarding",
+      "unknown hostname 404",
+      "forged hostname 403",
+      "zero errors in bounded request burst"
+    ],
+    "latency_ms": {
+      "median": 167.5,
+      "p95": 222.7
+    },
+    "scope": "Staging smoke test; not a sustained capacity benchmark"
+  },
+  "hostname_conflict_test": {
+    "result": "PASS",
+    "conflicting_update_rejected": true,
+    "cloudformation_rollback_completed": true,
+    "original_routes_and_owners_preserved": true,
+    "registered_service_count": 2
+  },
+  "failed_probe_cleanup": {
+    "stacks": [
+      "apphub-routing-probe-a",
+      "apphub-routing-probe-b"
+    ],
+    "result": "DELETE_COMPLETE"
+  },
+  "fixes_proven_in_staging": [
+    "Region-limited ecs:DescribeTaskDefinition read uses required wildcard resource",
+    "Failed-create rollback accepts no-op deletion without an existing registration",
+    "Failed Create returns deterministic resource identity"
+  ],
+  "local_validation": {
+    "javascript_tests": 35,
+    "python_tests": 41,
+    "dynamodb_local_transaction_integration": "PASS",
+    "cloudformation_lint": "No errors; existing root-template warnings remain"
+  },
+  "production_platform_configuration": "Verified parameters and outputs unchanged",
+  "release": {
+    "tag_pushed": false,
+    "public_catalog_version_imported": false,
+    "required_ci_configuration": "FARGATE_ROUTER_REPOSITORY must name the approved publisher-account CloudFormation-owned registry before the next tag"
+  },
+  "remaining_before_customer_migration": [
+    "Sustained load and failover/autoscaling testing",
+    "Real application attachment and CDN/domain cutover review"
+  ],
+  "test_resources_left_running": true
+}

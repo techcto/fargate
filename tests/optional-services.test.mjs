@@ -1,0 +1,65 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
+import {attachmentFromOutputs} from '../src/attachment.mjs';
+const template=JSON.parse(readFileSync(new URL('../devops/cloudformation/apphub.yaml',import.meta.url),'utf8'));
+function selected(overrides={}) {
+ const params=Object.fromEntries(Object.entries(template.Parameters).map(([k,v])=>[k,v.Default]));Object.assign(params,overrides);
+ const condition=name=>evaluate(template.Conditions[name]);
+ function evaluate(value) {
+  if(Array.isArray(value))return value.map(evaluate);
+  if(!value||typeof value!=='object')return value;
+  if(value.Ref&&value.Ref in params)return params[value.Ref];
+  if(value.Condition)return condition(value.Condition);
+  if(value['Fn::Equals']){const [a,b]=evaluate(value['Fn::Equals']);return a===b;}
+  if(value['Fn::Not'])return !evaluate(value['Fn::Not'][0]);
+  if(value['Fn::And'])return value['Fn::And'].every(evaluate);
+  if(value['Fn::Or'])return value['Fn::Or'].some(evaluate);
+  if(value['Fn::If']){const [name,yes,no]=value['Fn::If'];return evaluate(condition(name)?yes:no);}
+  return Object.fromEntries(Object.entries(value).map(([k,v])=>[k,evaluate(v)]));
+ }
+ const resources=Object.fromEntries(Object.entries(template.Resources).filter(([,r])=>!r.Condition||condition(r.Condition)));
+ for(const [name,r]of Object.entries(resources)) {
+  function verify(v){if(!v||typeof v!=='object')return;
+   if(v.Ref&&v.Ref in template.Resources)assert.ok(v.Ref in resources,`${name} references disabled ${v.Ref}`);
+   if(v['Fn::GetAtt'])assert.ok(v['Fn::GetAtt'][0]in resources,`${name} references disabled ${v['Fn::GetAtt'][0]}`);
+   for(const x of Object.values(v))if(typeof x==='object')verify(x);
+  }verify(evaluate(r.Properties));
+ }
+ return resources;
+}
+test('compute-only AppHub provisions no optional data, HTTPS or backup services',()=>{
+ const r=selected({LoadBalancerMode:'None',EnableBackups:'false',EnableApplicationBackups:'false'});
+ assert.deepEqual(Object.keys(r).sort(),['Cluster','TaskEvents','TaskEventsPolicy','TaskEventsRule'].sort());
+});
+test('CMSCritic can use SQL, cache and both backup types without document or file services',()=>{
+ const r=selected({DatabaseMode:'Create',RedisMode:'Create'});
+ for(const name of ['Database','DatabaseWriter','Redis','TenantDatabaseProvider','TenantServicesProvider','BackupPlan','ApplicationBackupBucket'])assert.ok(r[name],name);
+ assert.ok(!Object.values(r).some(x=>['AWS::DocDB::DBCluster','AWS::DocDB::DBInstance','AWS::EFS::FileSystem','AWS::DynamoDB::Table'].includes(x.Type)));
+});
+test('each optional service can be selected independently without disabled-resource references',()=>{
+ for(const [key,value]of [['DatabaseMode','Create'],['DocumentDbMode','Create'],['RedisMode','Create'],['FileSystemMode','Create']])selected({[key]:value,EnableApplicationBackups:'false'});
+});
+test('application recovery remains enabled by default and disabling it removes the entire store',()=>{
+ assert.equal(template.Parameters.EnableApplicationBackups.Default,'true');
+ const r=selected({EnableApplicationBackups:'false'});
+ assert.ok(!Object.keys(r).some(k=>k.startsWith('ApplicationBackup')));
+ assert.equal(template.Outputs.ApplicationBackupBucketName.Condition,'EnableApplicationBackupStore');
+});
+test('launch groups expose every input once and attachments carry allocator and recovery capabilities',()=>{
+ const groups=template.Metadata['AWS::CloudFormation::Interface'].ParameterGroups.flatMap(g=>g.Parameters);
+ assert.deepEqual([...groups].sort(),Object.keys(template.Parameters).sort());
+ assert.equal(groups.length,new Set(groups).size);
+ const outputs={Cluster:'cluster',ClusterArn:'arn',VpcId:'vpc',TenantServicesProviderArn:'provider',TenantServicesCapabilities:'cache-only-v1',ApplicationBackupBucketName:'backup'};
+ assert.deepEqual(attachmentFromOutputs(outputs).parameters,outputs);
+});
+test('private networking creates isolated routes and supports single or per-AZ NAT without touching existing routes',()=>{
+ for(const mode of ['Single','PerAZ']){
+  const r=selected({PrivateNetworkMode:'Create',NatGatewayMode:mode});
+  assert.equal(Object.values(r).filter(x=>x.Type==='AWS::EC2::Subnet').length,2);
+  assert.equal(Object.values(r).filter(x=>x.Type==='AWS::EC2::NatGateway').length,mode==='Single'?1:2);
+  assert.equal(Object.values(r).filter(x=>x.Type==='AWS::EC2::RouteTable').length,2);
+  for(const name of ['PrivateSubnet1','PrivateSubnet2'])assert.equal(r[name].Properties.MapPublicIpOnLaunch,false);
+  for(const name of ['PrivateDefaultRoute1','PrivateDefaultRoute2'])assert.ok(r[name].Properties.RouteTableId.Ref.startsWith('PrivateRouteTable'));
+ }
+});

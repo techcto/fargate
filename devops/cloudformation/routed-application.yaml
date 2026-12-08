@@ -1,0 +1,170 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: AppHub private HTTP workload attachment; no application ALB rule, target group or public task IP.
+Parameters:
+  VpcId:
+    Type: AWS::EC2::VPC::Id
+  ServiceSubnets:
+    Type: List<AWS::EC2::Subnet::Id>
+  ClusterArn:
+    Type: String
+  PlatformStackId:
+    Type: String
+  TenantRoutingProviderArn:
+    Type: String
+  TenantRoutingCapabilities:
+    Type: String
+    AllowedValues: [private-discovery-v1]
+  TenantRoutingNamespaceId:
+    Type: String
+  TenantRouterSecurityGroup:
+    Type: AWS::EC2::SecurityGroup::Id
+  Hostnames:
+    Type: CommaDelimitedList
+    Description: Verified hostnames allocated by the Cloud control plane, maximum 20; no wildcards.
+  ApplicationImage:
+    Type: String
+    AllowedPattern: '.+@sha256:[a-f0-9]{64}'
+  ApplicationPort:
+    Type: Number
+    Default: 8080
+    MinValue: 1
+    MaxValue: 65535
+  ApplicationTaskRoleArn:
+    Type: String
+    Description: Existing application-owned task role; this attachment never grants access to another application's data.
+  HealthCheckCommand:
+    Type: String
+    Description: Image-specific local HTTP health command, for example wget -q -T 3 -O /dev/null http://127.0.0.1:8080/health.
+  TaskCpu:
+    Type: String
+    Default: '512'
+  TaskMemory:
+    Type: String
+    Default: '1024'
+  DesiredCount:
+    Type: Number
+    Default: 1
+    MinValue: 1
+    MaxValue: 20
+Resources:
+  Logs:
+    Type: AWS::Logs::LogGroup
+    Properties:
+      RetentionInDays: 30
+  TaskSecurityGroup:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: Only this AppHub cell router reaches the private application
+      VpcId: !Ref VpcId
+      SecurityGroupIngress:
+        - IpProtocol: tcp
+          FromPort: !Ref ApplicationPort
+          ToPort: !Ref ApplicationPort
+          SourceSecurityGroupId: !Ref TenantRouterSecurityGroup
+  ExecutionRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Effect: Allow
+            Principal:
+              Service: ecs-tasks.amazonaws.com
+            Action: sts:AssumeRole
+      ManagedPolicyArns:
+        - !Sub arn:${AWS::Partition}:iam::aws:policy/service-role/AmazonECSTaskExecutionRolePolicy
+  Discovery:
+    Type: AWS::ServiceDiscovery::Service
+    Properties:
+      Name: !Join
+        - ''
+        - - r-
+          - !Join
+            - ''
+            - !Split
+              - '-'
+              - !Select
+                - 2
+                - !Split ['/', !Ref 'AWS::StackId']
+      NamespaceId: !Ref TenantRoutingNamespaceId
+      DnsConfig:
+        RoutingPolicy: MULTIVALUE
+        DnsRecords:
+          - Type: A
+            TTL: 10
+      HealthCheckCustomConfig:
+        FailureThreshold: 1
+      Tags:
+        - Key: ApplicationStackId
+          Value: !Ref AWS::StackId
+        - Key: PlatformStackId
+          Value: !Ref PlatformStackId
+  TaskDefinition:
+    Type: AWS::ECS::TaskDefinition
+    Properties:
+      Cpu: !Ref TaskCpu
+      Memory: !Ref TaskMemory
+      NetworkMode: awsvpc
+      RequiresCompatibilities: [FARGATE]
+      ExecutionRoleArn: !GetAtt ExecutionRole.Arn
+      TaskRoleArn: !Ref ApplicationTaskRoleArn
+      ContainerDefinitions:
+        - Name: web
+          Image: !Ref ApplicationImage
+          Essential: true
+          PortMappings:
+            - ContainerPort: !Ref ApplicationPort
+          HealthCheck:
+            Command: [CMD-SHELL, !Ref HealthCheckCommand]
+            Interval: 30
+            Timeout: 5
+            Retries: 3
+            StartPeriod: 120
+          StopTimeout: 30
+          LogConfiguration:
+            LogDriver: awslogs
+            Options:
+              awslogs-group: !Ref Logs
+              awslogs-region: !Ref AWS::Region
+              awslogs-stream-prefix: web
+  Service:
+    Type: AWS::ECS::Service
+    Properties:
+      Cluster: !Ref ClusterArn
+      LaunchType: FARGATE
+      PlatformVersion: '1.4.0'
+      DesiredCount: !Ref DesiredCount
+      TaskDefinition: !Ref TaskDefinition
+      DeploymentConfiguration:
+        MinimumHealthyPercent: 100
+        MaximumPercent: 200
+        DeploymentCircuitBreaker:
+          Enable: true
+          Rollback: true
+      NetworkConfiguration:
+        AwsvpcConfiguration:
+          AssignPublicIp: DISABLED
+          Subnets: !Ref ServiceSubnets
+          SecurityGroups: [!Ref TaskSecurityGroup]
+      ServiceRegistries:
+        - RegistryArn: !GetAtt Discovery.Arn
+  RoutingRegistration:
+    Type: Custom::AppHubTenantRoute
+    Properties:
+      ServiceToken: !Ref TenantRoutingProviderArn
+      RoutingCapability: !Ref TenantRoutingCapabilities
+      ServiceArn: !Ref Service
+      ServiceLogicalId: Service
+      DiscoveryServiceArn: !GetAtt Discovery.Arn
+      ContainerName: web
+      ContainerPort: !Ref ApplicationPort
+      Hostnames: !Ref Hostnames
+Outputs:
+  ServiceArn:
+    Value: !Ref Service
+  TenantId:
+    Value: !GetAtt RoutingRegistration.TenantId
+  PrivateServiceName:
+    Value: !GetAtt Discovery.Name
+  RoutingMode:
+    Value: private-discovery-v1

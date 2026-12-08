@@ -3,11 +3,13 @@
 catalog-item:
   name: fargate-app-hub
 version:
-  description: 'Fargate App Hub shared ECS infrastructure'
+  description: 'Fargate AppHub with direct ALB or shared private tenant routing'
   resource_url: 'https://fargate-aws.s3.amazonaws.com/cloudformation/fargate/${Git.Version}/apphub.yaml'
   resource_params: |
     engine: fargate
     build:
+      - ParameterKey: TenantRoutingArtifactVersion
+        ParameterValue: '${Git.Version}'
       - ParameterKey: DocumentDbAdminPassword
         ParameterValue: '${Generator.MediumPassword.48}'
   version_status: draft

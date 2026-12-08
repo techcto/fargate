@@ -71,11 +71,61 @@
     ],
     "usage": [
       "TaskEventsLogGroup"
+    ],
+    "applicationRecovery": [
+      "ApplicationBackupBucketName"
+    ],
+    "features": [
+      "EnabledFeatures"
+    ],
+    "tenantRouting": [
+      "TenantRoutingCapabilities",
+      "TenantRoutingProviderArn",
+      "TenantRoutingNamespaceId",
+      "TenantRoutingNamespaceName",
+      "TenantRouterSecurityGroup",
+      "TenantRouteTableName",
+      "TenantRouterOriginSecretArn",
+      "TenantViewerHostnameFunctionArn",
+      "TenantRoutingCellName",
+      "TenantRoutingMaxServices"
     ]
   },
   "tenantServices": {
     "cacheOnly": "UseDocumentDatabase=false; require TenantServicesCapabilities=cache-only-v1 before calling the allocator.",
     "legacy": "Omitting UseDocumentDatabase preserves document-database and cache allocation.",
     "migration": "Changing an existing allocation between cache-only and document/cache requires an explicit migration."
+  },
+  "optionalServices": {
+    "https": "LoadBalancerMode=None|Create|Existing",
+    "sql": "DatabaseMode=None|Create|Existing",
+    "documentdb": "DocumentDbMode=None|Create|Existing",
+    "cache": "RedisMode=None|Create|Existing",
+    "files": "FileSystemMode=None|Create|Existing",
+    "infrastructureBackups": "EnableBackups=true|false",
+    "applicationRecovery": "EnableApplicationBackups=true|false"
+  },
+  "applicationOwnedServices": [
+    "DynamoDB",
+    "SQS"
+  ],
+  "tenantRouting": {
+    "capability": "private-discovery-v1",
+    "optIn": "EnableTenantRouting=true",
+    "platformOwnership": [
+      "router service",
+      "shared routing rule and target group",
+      "route directory",
+      "private discovery namespace",
+      "registration provider"
+    ],
+    "applicationOwnership": [
+      "application service",
+      "Cloud Map service",
+      "Custom::AppHubTenantRoute",
+      "tenant data and credentials"
+    ],
+    "migration": "Opt in new workloads explicitly. Existing per-application ALB rules are not removed or rewritten. Changing cells requires a reviewed migration.",
+    "capacity": "One registration per application stack; configured maximum is enforced atomically. A populated cell cannot be removed or shrunk below current use."
   }
 }

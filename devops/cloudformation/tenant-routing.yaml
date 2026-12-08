@@ -1,0 +1,762 @@
+{
+  "AWSTemplateFormatVersion": "2010-09-09",
+  "Description": "Optional bounded AppHub tenant-routing cell; one ALB rule and target group, private per-application discovery.",
+  "Parameters": {
+    "VpcId": {
+      "Type": "AWS::EC2::VPC::Id"
+    },
+    "ServiceSubnets": {
+      "Type": "List<AWS::EC2::Subnet::Id>"
+    },
+    "ClusterArn": {
+      "Type": "String"
+    },
+    "ClusterName": {
+      "Type": "String"
+    },
+    "ListenerArn": {
+      "Type": "String"
+    },
+    "LoadBalancerSecurityGroup": {
+      "Type": "AWS::EC2::SecurityGroup::Id"
+    },
+    "PlatformStackId": {
+      "Type": "String"
+    },
+    "CellName": {
+      "Type": "String",
+      "AllowedPattern": "[a-z][a-z0-9-]{0,30}[a-z0-9]",
+      "MaxLength": 32
+    },
+    "RouterImage": {
+      "Type": "String",
+      "AllowedPattern": ".+@sha256:[a-f0-9]{64}"
+    },
+    "ListenerPriority": {
+      "Type": "Number",
+      "Default": 49999,
+      "MinValue": 1,
+      "MaxValue": 49999
+    },
+    "MaxTenants": {
+      "Type": "Number",
+      "Default": 250,
+      "MinValue": 1,
+      "MaxValue": 1000
+    },
+    "RouterMinTasks": {
+      "Type": "Number",
+      "Default": 2,
+      "MinValue": 2,
+      "MaxValue": 20
+    },
+    "RouterMaxTasks": {
+      "Type": "Number",
+      "Default": 10,
+      "MinValue": 2,
+      "MaxValue": 100
+    },
+    "ArtifactBucket": {
+      "Type": "String"
+    },
+    "ArtifactVersion": {
+      "Type": "String",
+      "AllowedPattern": "[0-9]+\\.[0-9]+\\.[0-9]+"
+    },
+    "EnableCdnHostnameRouting": {
+      "Type": "String",
+      "Default": "false",
+      "AllowedValues": [
+        "true",
+        "false"
+      ]
+    }
+  },
+  "Resources": {
+    "Namespace": {
+      "Type": "AWS::ServiceDiscovery::PrivateDnsNamespace",
+      "Properties": {
+        "Name": {
+          "Fn::Sub": "${CellName}.apphub.internal"
+        },
+        "Vpc": {
+          "Ref": "VpcId"
+        },
+        "Description": "Private application discovery for one bounded AppHub cell"
+      }
+    },
+    "Routes": {
+      "Type": "AWS::DynamoDB::Table",
+      "Properties": {
+        "BillingMode": "PAY_PER_REQUEST",
+        "AttributeDefinitions": [
+          {
+            "AttributeName": "pk",
+            "AttributeType": "S"
+          }
+        ],
+        "KeySchema": [
+          {
+            "AttributeName": "pk",
+            "KeyType": "HASH"
+          }
+        ],
+        "SSESpecification": {
+          "SSEEnabled": true
+        },
+        "PointInTimeRecoverySpecification": {
+          "PointInTimeRecoveryEnabled": true
+        },
+        "Tags": [
+          {
+            "Key": "PlatformStackId",
+            "Value": {
+              "Ref": "PlatformStackId"
+            }
+          }
+        ]
+      }
+    },
+    "OriginSecret": {
+      "Type": "AWS::SecretsManager::Secret",
+      "Properties": {
+        "Description": "Cell origin authorization, never exposed to browsers",
+        "GenerateSecretString": {
+          "PasswordLength": 48,
+          "ExcludePunctuation": true
+        }
+      }
+    },
+    "ViewerHostnameFunction": {
+      "Type": "AWS::CloudFront::Function",
+      "Properties": {
+        "Name": {
+          "Fn::Sub": "apphub-${CellName}-viewer-host"
+        },
+        "AutoPublish": true,
+        "FunctionConfig": {
+          "Comment": "Overwrite tenant routing headers from the verified viewer Host",
+          "Runtime": "cloudfront-js-2.0"
+        },
+        "FunctionCode": "function handler(event) { var request = event.request; Object.keys(request.headers).forEach(function (name) { if (name.indexOf('x-apphub-') === 0) delete request.headers[name]; }); request.headers['x-apphub-hostname'] = {value: request.headers.host.value.toLowerCase()}; return request; }"
+      }
+    },
+    "Logs": {
+      "Type": "AWS::Logs::LogGroup",
+      "Properties": {
+        "RetentionInDays": 30
+      }
+    },
+    "RegistrationLogs": {
+      "Type": "AWS::Logs::LogGroup",
+      "Properties": {
+        "RetentionInDays": 30
+      }
+    },
+    "RouterSecurityGroup": {
+      "Type": "AWS::EC2::SecurityGroup",
+      "Properties": {
+        "GroupDescription": "Only the cell ALB reaches the tenant router",
+        "VpcId": {
+          "Ref": "VpcId"
+        },
+        "SecurityGroupIngress": [
+          {
+            "IpProtocol": "tcp",
+            "FromPort": 8080,
+            "ToPort": 8080,
+            "SourceSecurityGroupId": {
+              "Ref": "LoadBalancerSecurityGroup"
+            }
+          }
+        ]
+      }
+    },
+    "ExecutionRole": {
+      "Type": "AWS::IAM::Role",
+      "Properties": {
+        "AssumeRolePolicyDocument": {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Effect": "Allow",
+              "Principal": {
+                "Service": "ecs-tasks.amazonaws.com"
+              },
+              "Action": "sts:AssumeRole"
+            }
+          ]
+        },
+        "ManagedPolicyArns": [
+          {
+            "Fn::Sub": "arn:${AWS::Partition}:iam::aws:policy/service-role/AmazonECSTaskExecutionRolePolicy"
+          }
+        ],
+        "Policies": [
+          {
+            "PolicyName": "CellOriginAuthorization",
+            "PolicyDocument": {
+              "Version": "2012-10-17",
+              "Statement": [
+                {
+                  "Effect": "Allow",
+                  "Action": [
+                    "secretsmanager:GetSecretValue"
+                  ],
+                  "Resource": {
+                    "Ref": "OriginSecret"
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    "RouterRole": {
+      "Type": "AWS::IAM::Role",
+      "Properties": {
+        "AssumeRolePolicyDocument": {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Effect": "Allow",
+              "Principal": {
+                "Service": "ecs-tasks.amazonaws.com"
+              },
+              "Action": "sts:AssumeRole"
+            }
+          ]
+        },
+        "Policies": [
+          {
+            "PolicyName": "ReadRegisteredHosts",
+            "PolicyDocument": {
+              "Version": "2012-10-17",
+              "Statement": [
+                {
+                  "Effect": "Allow",
+                  "Action": [
+                    "dynamodb:GetItem"
+                  ],
+                  "Resource": {
+                    "Fn::GetAtt": [
+                      "Routes",
+                      "Arn"
+                    ]
+                  },
+                  "Condition": {
+                    "ForAllValues:StringLike": {
+                      "dynamodb:LeadingKeys": [
+                        "HOST#*"
+                      ]
+                    }
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    "RegistrationRole": {
+      "Type": "AWS::IAM::Role",
+      "Properties": {
+        "AssumeRolePolicyDocument": {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Effect": "Allow",
+              "Principal": {
+                "Service": "lambda.amazonaws.com"
+              },
+              "Action": "sts:AssumeRole"
+            }
+          ]
+        },
+        "Policies": [
+          {
+            "PolicyName": "CloudFormationTenantRoutes",
+            "PolicyDocument": {
+              "Version": "2012-10-17",
+              "Statement": [
+                {
+                  "Effect": "Allow",
+                  "Action": [
+                    "logs:CreateLogStream",
+                    "logs:PutLogEvents"
+                  ],
+                  "Resource": {
+                    "Fn::GetAtt": [
+                      "RegistrationLogs",
+                      "Arn"
+                    ]
+                  }
+                },
+                {
+                  "Effect": "Allow",
+                  "Action": [
+                    "dynamodb:GetItem",
+                    "dynamodb:PutItem",
+                    "dynamodb:UpdateItem",
+                    "dynamodb:DeleteItem",
+                    "dynamodb:ConditionCheckItem"
+                  ],
+                  "Resource": {
+                    "Fn::GetAtt": [
+                      "Routes",
+                      "Arn"
+                    ]
+                  }
+                },
+                {
+                  "Effect": "Allow",
+                  "Action": [
+                    "ecs:DescribeServices"
+                  ],
+                  "Resource": {
+                    "Fn::Sub": "arn:${AWS::Partition}:ecs:${AWS::Region}:${AWS::AccountId}:service/${ClusterName}/*"
+                  }
+                },
+                {
+                  "Effect": "Allow",
+                  "Action": [
+                    "servicediscovery:GetService",
+                    "servicediscovery:ListTagsForResource"
+                  ],
+                  "Resource": {
+                    "Fn::Sub": "arn:${AWS::Partition}:servicediscovery:${AWS::Region}:${AWS::AccountId}:service/*"
+                  }
+                },
+                {
+                  "Effect": "Allow",
+                  "Action": [
+                    "cloudformation:DescribeStackResource"
+                  ],
+                  "Resource": {
+                    "Fn::Sub": "arn:${AWS::Partition}:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/*/*"
+                  }
+                },
+                {
+                  "Effect": "Allow",
+                  "Action": [
+                    "ecs:DescribeTaskDefinition"
+                  ],
+                  "Resource": "*",
+                  "Condition": {
+                    "StringEquals": {
+                      "aws:RequestedRegion": {
+                        "Ref": "AWS::Region"
+                      }
+                    }
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    "RegistrationProvider": {
+      "Type": "AWS::Lambda::Function",
+      "Properties": {
+        "Runtime": "python3.13",
+        "Handler": "index.handler",
+        "Timeout": 90,
+        "MemorySize": 256,
+        "Role": {
+          "Fn::GetAtt": [
+            "RegistrationRole",
+            "Arn"
+          ]
+        },
+        "Code": {
+          "S3Bucket": {
+            "Ref": "ArtifactBucket"
+          },
+          "S3Key": {
+            "Fn::Sub": "cloudformation/fargate/${ArtifactVersion}/tenant-routing.zip"
+          }
+        },
+        "LoggingConfig": {
+          "LogGroup": {
+            "Ref": "RegistrationLogs"
+          }
+        },
+        "Environment": {
+          "Variables": {
+            "PLATFORM_STACK_ID": {
+              "Ref": "PlatformStackId"
+            },
+            "CLUSTER_ARN": {
+              "Ref": "ClusterArn"
+            },
+            "NAMESPACE_ID": {
+              "Ref": "Namespace"
+            },
+            "ROUTE_TABLE": {
+              "Ref": "Routes"
+            },
+            "MAX_TENANTS": {
+              "Ref": "MaxTenants"
+            }
+          }
+        }
+      }
+    },
+    "TargetGroup": {
+      "Type": "AWS::ElasticLoadBalancingV2::TargetGroup",
+      "Properties": {
+        "VpcId": {
+          "Ref": "VpcId"
+        },
+        "Port": 8080,
+        "Protocol": "HTTP",
+        "TargetType": "ip",
+        "HealthCheckPath": "/__apphub_health",
+        "Matcher": {
+          "HttpCode": "200"
+        },
+        "TargetGroupAttributes": [
+          {
+            "Key": "deregistration_delay.timeout_seconds",
+            "Value": "30"
+          }
+        ]
+      }
+    },
+    "RoutingRule": {
+      "Type": "AWS::ElasticLoadBalancingV2::ListenerRule",
+      "Properties": {
+        "ListenerArn": {
+          "Ref": "ListenerArn"
+        },
+        "Priority": {
+          "Ref": "ListenerPriority"
+        },
+        "Conditions": [
+          {
+            "Field": "path-pattern",
+            "Values": [
+              "/*"
+            ]
+          }
+        ],
+        "Actions": [
+          {
+            "Type": "forward",
+            "TargetGroupArn": {
+              "Ref": "TargetGroup"
+            }
+          }
+        ]
+      }
+    },
+    "TaskDefinition": {
+      "Type": "AWS::ECS::TaskDefinition",
+      "Properties": {
+        "Cpu": "512",
+        "Memory": "1024",
+        "NetworkMode": "awsvpc",
+        "RequiresCompatibilities": [
+          "FARGATE"
+        ],
+        "RuntimePlatform": {
+          "CpuArchitecture": "X86_64",
+          "OperatingSystemFamily": "LINUX"
+        },
+        "ExecutionRoleArn": {
+          "Fn::GetAtt": [
+            "ExecutionRole",
+            "Arn"
+          ]
+        },
+        "TaskRoleArn": {
+          "Fn::GetAtt": [
+            "RouterRole",
+            "Arn"
+          ]
+        },
+        "ContainerDefinitions": [
+          {
+            "Name": "router",
+            "Image": {
+              "Ref": "RouterImage"
+            },
+            "Essential": true,
+            "ReadonlyRootFilesystem": true,
+            "LinuxParameters": {
+              "InitProcessEnabled": true
+            },
+            "PortMappings": [
+              {
+                "ContainerPort": 8080
+              }
+            ],
+            "Environment": [
+              {
+                "Name": "ROUTE_TABLE",
+                "Value": {
+                  "Ref": "Routes"
+                }
+              },
+              {
+                "Name": "SERVICE_NAMESPACE",
+                "Value": {
+                  "Fn::Sub": "${CellName}.apphub.internal"
+                }
+              },
+              {
+                "Name": "ALLOW_CDN_HOST_OVERRIDE",
+                "Value": {
+                  "Ref": "EnableCdnHostnameRouting"
+                }
+              }
+            ],
+            "Secrets": [
+              {
+                "Name": "ORIGIN_SECRET",
+                "ValueFrom": {
+                  "Ref": "OriginSecret"
+                }
+              }
+            ],
+            "HealthCheck": {
+              "Command": [
+                "CMD",
+                "node",
+                "-e",
+                "fetch('http://127.0.0.1:8080/__apphub_health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+              ],
+              "Interval": 30,
+              "Timeout": 5,
+              "Retries": 3,
+              "StartPeriod": 15
+            },
+            "StopTimeout": 30,
+            "LogConfiguration": {
+              "LogDriver": "awslogs",
+              "Options": {
+                "awslogs-group": {
+                  "Ref": "Logs"
+                },
+                "awslogs-region": {
+                  "Ref": "AWS::Region"
+                },
+                "awslogs-stream-prefix": "router"
+              }
+            }
+          }
+        ]
+      }
+    },
+    "Service": {
+      "Type": "AWS::ECS::Service",
+      "Properties": {
+        "Cluster": {
+          "Ref": "ClusterArn"
+        },
+        "LaunchType": "FARGATE",
+        "PlatformVersion": "1.4.0",
+        "DesiredCount": {
+          "Ref": "RouterMinTasks"
+        },
+        "TaskDefinition": {
+          "Ref": "TaskDefinition"
+        },
+        "HealthCheckGracePeriodSeconds": 45,
+        "DeploymentConfiguration": {
+          "MinimumHealthyPercent": 100,
+          "MaximumPercent": 200,
+          "DeploymentCircuitBreaker": {
+            "Enable": true,
+            "Rollback": true
+          }
+        },
+        "NetworkConfiguration": {
+          "AwsvpcConfiguration": {
+            "AssignPublicIp": "DISABLED",
+            "Subnets": {
+              "Ref": "ServiceSubnets"
+            },
+            "SecurityGroups": [
+              {
+                "Ref": "RouterSecurityGroup"
+              }
+            ]
+          }
+        },
+        "LoadBalancers": [
+          {
+            "ContainerName": "router",
+            "ContainerPort": 8080,
+            "TargetGroupArn": {
+              "Ref": "TargetGroup"
+            }
+          }
+        ]
+      },
+      "DependsOn": [
+        "RoutingRule"
+      ]
+    },
+    "ScalingTarget": {
+      "Type": "AWS::ApplicationAutoScaling::ScalableTarget",
+      "Properties": {
+        "MinCapacity": {
+          "Ref": "RouterMinTasks"
+        },
+        "MaxCapacity": {
+          "Ref": "RouterMaxTasks"
+        },
+        "ResourceId": {
+          "Fn::Join": [
+            "/",
+            [
+              "service",
+              {
+                "Ref": "ClusterName"
+              },
+              {
+                "Fn::GetAtt": [
+                  "Service",
+                  "Name"
+                ]
+              }
+            ]
+          ]
+        },
+        "ScalableDimension": "ecs:service:DesiredCount",
+        "ServiceNamespace": "ecs"
+      }
+    },
+    "CpuScaling": {
+      "Type": "AWS::ApplicationAutoScaling::ScalingPolicy",
+      "Properties": {
+        "PolicyName": "router-cpu",
+        "PolicyType": "TargetTrackingScaling",
+        "ScalingTargetId": {
+          "Ref": "ScalingTarget"
+        },
+        "TargetTrackingScalingPolicyConfiguration": {
+          "PredefinedMetricSpecification": {
+            "PredefinedMetricType": "ECSServiceAverageCPUUtilization"
+          },
+          "TargetValue": 60,
+          "ScaleInCooldown": 120,
+          "ScaleOutCooldown": 30
+        }
+      }
+    },
+    "MemoryScaling": {
+      "Type": "AWS::ApplicationAutoScaling::ScalingPolicy",
+      "Properties": {
+        "PolicyName": "router-memory",
+        "PolicyType": "TargetTrackingScaling",
+        "ScalingTargetId": {
+          "Ref": "ScalingTarget"
+        },
+        "TargetTrackingScalingPolicyConfiguration": {
+          "PredefinedMetricSpecification": {
+            "PredefinedMetricType": "ECSServiceAverageMemoryUtilization"
+          },
+          "TargetValue": 70,
+          "ScaleInCooldown": 120,
+          "ScaleOutCooldown": 30
+        }
+      }
+    },
+    "CellLifecycleGuard": {
+      "Type": "Custom::AppHubRoutingCell",
+      "DependsOn": [
+        "Namespace",
+        "Routes",
+        "OriginSecret",
+        "ViewerHostnameFunction",
+        "Logs",
+        "RegistrationLogs",
+        "RouterSecurityGroup",
+        "ExecutionRole",
+        "RouterRole",
+        "RegistrationRole",
+        "TargetGroup",
+        "RoutingRule",
+        "TaskDefinition",
+        "Service",
+        "ScalingTarget",
+        "CpuScaling",
+        "MemoryScaling"
+      ],
+      "Properties": {
+        "ServiceToken": {
+          "Fn::GetAtt": [
+            "RegistrationProvider",
+            "Arn"
+          ]
+        },
+        "Capacity": {
+          "Ref": "MaxTenants"
+        },
+        "CellName": {
+          "Ref": "CellName"
+        }
+      }
+    }
+  },
+  "Outputs": {
+    "TenantRoutingCapabilities": {
+      "Value": "private-discovery-v1"
+    },
+    "TenantRoutingProviderArn": {
+      "Value": {
+        "Fn::GetAtt": [
+          "RegistrationProvider",
+          "Arn"
+        ]
+      }
+    },
+    "TenantRoutingNamespaceId": {
+      "Value": {
+        "Ref": "Namespace"
+      }
+    },
+    "TenantRoutingNamespaceName": {
+      "Value": {
+        "Fn::Sub": "${CellName}.apphub.internal"
+      }
+    },
+    "TenantRouterSecurityGroup": {
+      "Value": {
+        "Ref": "RouterSecurityGroup"
+      }
+    },
+    "TenantRouteTableName": {
+      "Value": {
+        "Ref": "Routes"
+      }
+    },
+    "TenantRouterOriginSecretArn": {
+      "Value": {
+        "Ref": "OriginSecret"
+      }
+    },
+    "TenantViewerHostnameFunctionArn": {
+      "Value": {
+        "Fn::GetAtt": [
+          "ViewerHostnameFunction",
+          "FunctionARN"
+        ]
+      }
+    },
+    "TenantRoutingCellName": {
+      "Value": {
+        "Ref": "CellName"
+      }
+    },
+    "TenantRoutingMaxServices": {
+      "Value": {
+        "Ref": "MaxTenants"
+      }
+    }
+  }
+}

@@ -16,6 +16,17 @@ function aws(args) {
 }
 function print(value) { console.log(JSON.stringify(value, null, 2)); }
 const template = resolve('devops/cloudformation/apphub.yaml');
+function platformTemplateArgs() {
+  const url = process.env.APPHUB_TEMPLATE_URL;
+  if (url) {
+    const parsed = new URL(url);
+    if (parsed.protocol !== 'https:' || parsed.username || parsed.password) throw new Error('APPHUB_TEMPLATE_URL must be a private or published HTTPS S3 template URL.');
+    return ['--template-url', url];
+  }
+  const body = JSON.stringify(JSON.parse(readFileSync(template, 'utf8')));
+  if (Buffer.byteLength(body) > 51200) throw new Error('This platform template exceeds the inline CloudFormation limit. Publish the reviewed release and set APPHUB_TEMPLATE_URL to its S3 HTTPS URL.');
+  return ['--template-body', body];
+}
 if (['status', 'outputs', 'attachment'].includes(command)) {
   const deployed = aws(['cloudformation', 'describe-stacks', '--stack-name', stack]).Stacks[0];
   const outputs = Object.fromEntries((deployed.Outputs ?? []).map(v => [v.OutputKey, v.OutputValue]));
@@ -25,12 +36,12 @@ if (['status', 'outputs', 'attachment'].includes(command)) {
 } else if (command === 'catalog' || command === 'contract') {
   console.log(readFileSync(command === 'catalog' ? 'configs/apps.json' : 'configs/hosting-contract.json', 'utf8'));
 } else if (command === 'validate') {
-  print(aws(['cloudformation', 'validate-template', '--template-body', JSON.stringify(JSON.parse(readFileSync(template, 'utf8')))]));
+  print(aws(['cloudformation', 'validate-template', ...platformTemplateArgs()]));
 } else if (command === 'plan') {
   const [type, name, file] = process.argv.slice(3);
   if (!['CREATE', 'UPDATE'].includes(type) || !name || !file) throw new Error('Usage: bash open-fargate.sh plan CREATE|UPDATE change-set-name private.parameters.json');
   print(aws(['cloudformation', 'create-change-set', '--stack-name', stack, '--change-set-name', name,
-    '--change-set-type', type, '--template-body', JSON.stringify(JSON.parse(readFileSync(template, 'utf8'))), '--parameters', 'file://' + resolve(file), '--capabilities', 'CAPABILITY_IAM']));
+    '--change-set-type', type, ...platformTemplateArgs(), '--parameters', 'file://' + resolve(file), '--capabilities', 'CAPABILITY_IAM', '--include-nested-stacks']));
 } else if (command === 'plan-app') {
   const [type, appStack, name, templateFile, file] = process.argv.slice(3);
   if (!['CREATE', 'UPDATE'].includes(type) || !appStack || !name || !templateFile || !file) {

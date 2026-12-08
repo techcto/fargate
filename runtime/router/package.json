@@ -1,0 +1,8 @@
+{
+  "name": "apphub-tenant-router",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=26" },
+  "dependencies": { "@aws-sdk/client-dynamodb": "3.1162.0" },
+  "scripts": { "start": "node server.mjs" }
+}

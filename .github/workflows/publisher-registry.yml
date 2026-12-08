@@ -1,0 +1,54 @@
+name: AppHub publisher registry change set
+on:
+  workflow_dispatch:
+    inputs:
+      operation:
+        type: choice
+        options: [plan, execute]
+        default: plan
+        required: true
+      change_set_name:
+        default: apphub-router-registry
+        required: true
+permissions:
+  contents: read
+concurrency:
+  group: apphub-publisher-registry
+  cancel-in-progress: false
+jobs:
+  publisher:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-region: us-east-1
+          aws-access-key-id: ${{ vars.MP_AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.MP_AWS_SECRET_ACCESS_KEY }}
+      - name: Plan or execute the reviewed registry change set
+        env:
+          OPERATION: ${{ inputs.operation }}
+          CHANGE_SET: ${{ inputs.change_set_name }}
+        run: |
+          [[ "$CHANGE_SET" =~ ^[a-zA-Z][-a-zA-Z0-9]*$ ]] || exit 1
+          if [[ "$OPERATION" == plan ]]; then
+            aws cloudformation create-change-set --stack-name apphub-release-publisher --change-set-name "$CHANGE_SET" --change-set-type CREATE --template-body file://devops/cloudformation/release-publisher.yaml
+            aws cloudformation wait change-set-create-complete --stack-name apphub-release-publisher --change-set-name "$CHANGE_SET"
+          fi
+          aws cloudformation describe-change-set --stack-name apphub-release-publisher --change-set-name "$CHANGE_SET" --include-property-values > publisher-change-set.json
+          cat publisher-change-set.json
+          if [[ "$OPERATION" == execute ]]; then
+            python3 - <<'PY'
+          import json
+          x = json.load(open('publisher-change-set.json'))
+          assert x['Status'] == 'CREATE_COMPLETE'
+          changes = [c['ResourceChange'] for c in x['Changes']]
+          assert len(changes) == 1
+          assert changes[0]['Action'] == 'Add'
+          assert changes[0]['LogicalResourceId'] == 'RouterImages'
+          assert changes[0]['ResourceType'] == 'AWS::ECR::Repository'
+          PY
+            aws cloudformation execute-change-set --stack-name apphub-release-publisher --change-set-name "$CHANGE_SET"
+            aws cloudformation wait stack-create-complete --stack-name apphub-release-publisher
+            aws cloudformation describe-stacks --stack-name apphub-release-publisher --query 'Stacks[0].Outputs'
+          fi

@@ -1,6 +1,6 @@
 {
   "AWSTemplateFormatVersion": "2010-09-09",
-  "Description": "Fargate App Hub shared hosting platform: ECS cluster and shared ALB; independent CloudFormation application stacks.",
+  "Description": "Solodev Fargate AppHub: dedicated ECS infrastructure with optional load balancing, SQL, document database, cache, files and backups.",
   "Parameters": {
     "VpcId": {
       "Type": "AWS::EC2::VPC::Id"
@@ -43,8 +43,9 @@
       "Description": "Optional shared Aurora MySQL with Data API. Application stacks allocate isolated databases and users."
     },
     "PrivateSubnets": {
-      "Type": "List<AWS::EC2::Subnet::Id>",
-      "Description": "Private application and data-service subnets in at least two Availability Zones, with outbound service connectivity."
+      "Type": "CommaDelimitedList",
+      "Description": "Existing private subnets in two Availability Zones. Leave empty when creating private networking.",
+      "Default": ""
     },
     "ExistingDatabaseClusterArn": {
       "Type": "String",
@@ -181,6 +182,124 @@
       "Type": "String",
       "Default": "",
       "Description": "Administrator secret ARN with username/password for an existing DocumentDB cluster; used only by the tenant allocator."
+    },
+    "EnableApplicationBackups": {
+      "Type": "String",
+      "Default": "true",
+      "AllowedValues": [
+        "true",
+        "false"
+      ],
+      "Description": "Create the private application recovery store. Required for Cloud application backups and restores; independent of infrastructure snapshots."
+    },
+    "PrivateNetworkMode": {
+      "Type": "String",
+      "Default": "Existing",
+      "AllowedValues": [
+        "Existing",
+        "Create"
+      ],
+      "Description": "Use existing private subnets, or create private subnets and NAT gateways inside the selected VPC. Existing production routes are never changed."
+    },
+    "PrivateSubnet1Cidr": {
+      "Type": "String",
+      "Default": "",
+      "AllowedPattern": "^$|^[0-9./]+$",
+      "Description": "Unused CIDR inside the selected VPC for private subnet 1."
+    },
+    "PrivateSubnet2Cidr": {
+      "Type": "String",
+      "Default": "",
+      "AllowedPattern": "^$|^[0-9./]+$",
+      "Description": "Unused CIDR inside the selected VPC for private subnet 2."
+    },
+    "PrivateSubnet1AvailabilityZone": {
+      "Type": "String",
+      "Default": "",
+      "Description": "Availability Zone of public subnet 1, for example us-east-1a."
+    },
+    "PrivateSubnet2AvailabilityZone": {
+      "Type": "String",
+      "Default": "",
+      "Description": "Availability Zone of public subnet 2; must differ from subnet 1."
+    },
+    "NatGatewayMode": {
+      "Type": "String",
+      "Default": "PerAZ",
+      "AllowedValues": [
+        "Single",
+        "PerAZ"
+      ],
+      "Description": "PerAZ provides independent outbound connectivity per Availability Zone. Single costs less but both private subnets depend on one NAT gateway."
+    },
+    "RecoveryImportPrincipalArn": {
+      "Type": "String",
+      "Default": "",
+      "AllowedPattern": "^$|^arn:(aws|aws-us-gov|aws-cn):iam::[0-9]{12}:(role|user)/[A-Za-z0-9+=,.@_/-]+$",
+      "Description": "Optional trusted source IAM role/user for cross-account recovery. Grants access only to staged import objects, never application data, backup archives or recovery jobs."
+    },
+    "EnableTenantRouting": {
+      "Type": "String",
+      "Default": "false",
+      "AllowedValues": [
+        "true",
+        "false"
+      ],
+      "Description": "Opt in to one shared routing tier; existing application listener rules remain intact."
+    },
+    "TenantRoutingCellName": {
+      "Type": "String",
+      "Default": "",
+      "AllowedPattern": "^$|^[a-z][a-z0-9-]{0,30}[a-z0-9]$",
+      "MaxLength": 32,
+      "Description": "Unique private DNS cell name within this VPC."
+    },
+    "TenantRouterImage": {
+      "Type": "String",
+      "Default": "",
+      "AllowedPattern": "^$|^.+@sha256:[a-f0-9]{64}$",
+      "Description": "Approved immutable tenant-router image; required only when tenant routing is enabled."
+    },
+    "TenantRoutingArtifactVersion": {
+      "Type": "String",
+      "Default": "",
+      "AllowedPattern": "^$|^[0-9]+\\.[0-9]+\\.[0-9]+$",
+      "Description": "Published AppHub artifact version containing tenant-routing.yaml and tenant-routing.zip."
+    },
+    "TenantRoutingListenerPriority": {
+      "Type": "Number",
+      "Default": 49999,
+      "MinValue": 1,
+      "MaxValue": 49999,
+      "Description": "Reserve this catch-all after existing application-specific rules. Review priority collisions before enabling."
+    },
+    "TenantRoutingMaxServices": {
+      "Type": "Number",
+      "Default": 250,
+      "MinValue": 1,
+      "MaxValue": 1000,
+      "Description": "Bounded application count per cell; validated atomically by the registration provider."
+    },
+    "TenantRouterMinTasks": {
+      "Type": "Number",
+      "Default": 2,
+      "MinValue": 2,
+      "MaxValue": 20
+    },
+    "TenantRouterMaxTasks": {
+      "Type": "Number",
+      "Default": 10,
+      "MinValue": 2,
+      "MaxValue": 100
+    },
+    "EnableCdnHostnameRouting": {
+      "Type": "String",
+      "Default": "false",
+      "AllowedValues": [
+        "true",
+        "false"
+      ],
+      "Description": "Enable only after viewer-host sanitizer and private origin secret are configured on CDN origins."
     }
   },
   "Resources": {
@@ -333,7 +452,20 @@
       "Properties": {
         "DBSubnetGroupDescription": "Private App Hub shared database subnets",
         "SubnetIds": {
-          "Ref": "PrivateSubnets"
+          "Fn::If": [
+            "CreatePrivateNetwork",
+            [
+              {
+                "Ref": "PrivateSubnet1"
+              },
+              {
+                "Ref": "PrivateSubnet2"
+              }
+            ],
+            {
+              "Ref": "PrivateSubnets"
+            }
+          ]
         }
       },
       "DeletionPolicy": "Delete",
@@ -577,7 +709,20 @@
       "Properties": {
         "DBSubnetGroupDescription": "App Hub private DocumentDB subnets",
         "SubnetIds": {
-          "Ref": "PrivateSubnets"
+          "Fn::If": [
+            "CreatePrivateNetwork",
+            [
+              {
+                "Ref": "PrivateSubnet1"
+              },
+              {
+                "Ref": "PrivateSubnet2"
+              }
+            ],
+            {
+              "Ref": "PrivateSubnets"
+            }
+          ]
         }
       },
       "DeletionPolicy": "Delete",
@@ -685,7 +830,20 @@
           "Fn::Select": [
             0,
             {
-              "Ref": "PrivateSubnets"
+              "Fn::If": [
+                "CreatePrivateNetwork",
+                [
+                  {
+                    "Ref": "PrivateSubnet1"
+                  },
+                  {
+                    "Ref": "PrivateSubnet2"
+                  }
+                ],
+                {
+                  "Ref": "PrivateSubnets"
+                }
+              ]
             }
           ]
         },
@@ -707,7 +865,20 @@
           "Fn::Select": [
             1,
             {
-              "Ref": "PrivateSubnets"
+              "Fn::If": [
+                "CreatePrivateNetwork",
+                [
+                  {
+                    "Ref": "PrivateSubnet1"
+                  },
+                  {
+                    "Ref": "PrivateSubnet2"
+                  }
+                ],
+                {
+                  "Ref": "PrivateSubnets"
+                }
+              ]
             }
           ]
         },
@@ -790,7 +961,20 @@
         },
         "Engine": "valkey",
         "SubnetIds": {
-          "Ref": "PrivateSubnets"
+          "Fn::If": [
+            "CreatePrivateNetwork",
+            [
+              {
+                "Ref": "PrivateSubnet1"
+              },
+              {
+                "Ref": "PrivateSubnet2"
+              }
+            ],
+            {
+              "Ref": "PrivateSubnets"
+            }
+          ]
         },
         "SecurityGroupIds": [
           {
@@ -1293,7 +1477,20 @@
         },
         "VpcConfig": {
           "SubnetIds": {
-            "Ref": "PrivateSubnets"
+            "Fn::If": [
+              "CreatePrivateNetwork",
+              [
+                {
+                  "Ref": "PrivateSubnet1"
+                },
+                {
+                  "Ref": "PrivateSubnet2"
+                }
+              ],
+              {
+                "Ref": "PrivateSubnets"
+              }
+            ]
           },
           "SecurityGroupIds": [
             {
@@ -1385,8 +1582,16 @@
               }
             }
           ]
+        },
+        "OwnershipControls": {
+          "Rules": [
+            {
+              "ObjectOwnership": "BucketOwnerEnforced"
+            }
+          ]
         }
-      }
+      },
+      "Condition": "EnableApplicationBackupStore"
     },
     "ApplicationBackupBucketPolicy": {
       "Type": "AWS::S3::BucketPolicy",
@@ -1417,10 +1622,37 @@
                   "aws:SecureTransport": "false"
                 }
               }
+            },
+            {
+              "Fn::If": [
+                "HasRecoveryImportPrincipal",
+                {
+                  "Effect": "Allow",
+                  "Principal": {
+                    "AWS": {
+                      "Ref": "RecoveryImportPrincipalArn"
+                    }
+                  },
+                  "Action": [
+                    "s3:GetObject",
+                    "s3:GetObjectVersion",
+                    "s3:PutObject",
+                    "s3:AbortMultipartUpload",
+                    "s3:ListMultipartUploadParts"
+                  ],
+                  "Resource": {
+                    "Fn::Sub": "${ApplicationBackupBucket.Arn}/applications/*/imports/*"
+                  }
+                },
+                {
+                  "Ref": "AWS::NoValue"
+                }
+              ]
             }
           ]
         }
-      }
+      },
+      "Condition": "EnableApplicationBackupStore"
     },
     "ApplicationBackupCleanupRole": {
       "Type": "AWS::IAM::Role",
@@ -1491,7 +1723,8 @@
             }
           }
         ]
-      }
+      },
+      "Condition": "EnableApplicationBackupStore"
     },
     "ApplicationBackupCleanup": {
       "Type": "AWS::Lambda::Function",
@@ -1518,7 +1751,8 @@
         "Code": {
           "ZipFile": "import json,os,urllib.request,boto3\n\ndef handler(event,context):\n    status=\"SUCCESS\"\n    reason=\"Application backup store lifecycle completed\"\n    try:\n        if event.get(\"StackId\")!=os.environ[\"OWNER_STACK\"]:\n            raise RuntimeError(\"Stack identity mismatch\")\n        if event.get(\"RequestType\")==\"Delete\":\n            s3=boto3.client(\"s3\")\n            bucket=os.environ[\"BUCKET\"]\n            while True:\n                if context.get_remaining_time_in_millis()<30000:\n                    raise RuntimeError(\"Cleanup needs another delete attempt\")\n                page=s3.list_object_versions(Bucket=bucket,Prefix=\"applications/\",MaxKeys=1000)\n                objects=[{\"Key\":x[\"Key\"],\"VersionId\":x[\"VersionId\"]} for x in page.get(\"Versions\",[])+page.get(\"DeleteMarkers\",[])]\n                if not objects:break\n                result=s3.delete_objects(Bucket=bucket,Delete={\"Objects\":objects,\"Quiet\":True})\n                if result.get(\"Errors\"):raise RuntimeError(\"Application backup data cleanup failed\")\n            while True:\n                if context.get_remaining_time_in_millis()<30000:\n                    raise RuntimeError(\"Cleanup needs another delete attempt\")\n                page=s3.list_multipart_uploads(Bucket=bucket,Prefix=\"applications/\",MaxUploads=1000)\n                uploads=page.get(\"Uploads\",[])\n                if not uploads:break\n                for upload in uploads:\n                    s3.abort_multipart_upload(Bucket=bucket,Key=upload[\"Key\"],UploadId=upload[\"UploadId\"])\n    except Exception:\n        status=\"FAILED\"\n        reason=\"Application backup store cleanup requires operator review; no infrastructure was detached\"\n    response={\"Status\":status,\"Reason\":reason,\"PhysicalResourceId\":event.get(\"PhysicalResourceId\",context.log_stream_name),\"StackId\":event[\"StackId\"],\"RequestId\":event[\"RequestId\"],\"LogicalResourceId\":event[\"LogicalResourceId\"],\"Data\":{}}\n    body=json.dumps(response).encode()\n    request=urllib.request.Request(event[\"ResponseURL\"],data=body,method=\"PUT\",headers={\"Content-Type\":\"\",\"Content-Length\":str(len(body))})\n    urllib.request.urlopen(request,timeout=20).close()\n"
         }
-      }
+      },
+      "Condition": "EnableApplicationBackupStore"
     },
     "ApplicationBackupStoreLifecycle": {
       "Type": "Custom::ApplicationBackupStoreLifecycle",
@@ -1531,6 +1765,281 @@
         },
         "Bucket": {
           "Ref": "ApplicationBackupBucket"
+        }
+      },
+      "Condition": "EnableApplicationBackupStore"
+    },
+    "PrivateSubnet1": {
+      "Type": "AWS::EC2::Subnet",
+      "Condition": "CreatePrivateNetwork",
+      "Properties": {
+        "VpcId": {
+          "Ref": "VpcId"
+        },
+        "CidrBlock": {
+          "Ref": "PrivateSubnet1Cidr"
+        },
+        "AvailabilityZone": {
+          "Ref": "PrivateSubnet1AvailabilityZone"
+        },
+        "MapPublicIpOnLaunch": false,
+        "Tags": [
+          {
+            "Key": "Name",
+            "Value": {
+              "Fn::Sub": "${AWS::StackName}-private-1"
+            }
+          }
+        ]
+      }
+    },
+    "PrivateNatAddress1": {
+      "Type": "AWS::EC2::EIP",
+      "Condition": "CreatePrivateNetwork",
+      "Properties": {
+        "Domain": "vpc"
+      }
+    },
+    "PrivateNatGateway1": {
+      "Type": "AWS::EC2::NatGateway",
+      "Condition": "CreatePrivateNetwork",
+      "Properties": {
+        "AllocationId": {
+          "Fn::GetAtt": [
+            "PrivateNatAddress1",
+            "AllocationId"
+          ]
+        },
+        "SubnetId": {
+          "Fn::Select": [
+            0,
+            {
+              "Ref": "PublicSubnets"
+            }
+          ]
+        }
+      }
+    },
+    "PrivateRouteTable1": {
+      "Type": "AWS::EC2::RouteTable",
+      "Condition": "CreatePrivateNetwork",
+      "Properties": {
+        "VpcId": {
+          "Ref": "VpcId"
+        }
+      }
+    },
+    "PrivateDefaultRoute1": {
+      "Type": "AWS::EC2::Route",
+      "Condition": "CreatePrivateNetwork",
+      "Properties": {
+        "RouteTableId": {
+          "Ref": "PrivateRouteTable1"
+        },
+        "DestinationCidrBlock": "0.0.0.0/0",
+        "NatGatewayId": {
+          "Ref": "PrivateNatGateway1"
+        }
+      }
+    },
+    "PrivateRouteAssociation1": {
+      "Type": "AWS::EC2::SubnetRouteTableAssociation",
+      "Condition": "CreatePrivateNetwork",
+      "Properties": {
+        "SubnetId": {
+          "Ref": "PrivateSubnet1"
+        },
+        "RouteTableId": {
+          "Ref": "PrivateRouteTable1"
+        }
+      }
+    },
+    "PrivateSubnet2": {
+      "Type": "AWS::EC2::Subnet",
+      "Condition": "CreatePrivateNetwork",
+      "Properties": {
+        "VpcId": {
+          "Ref": "VpcId"
+        },
+        "CidrBlock": {
+          "Ref": "PrivateSubnet2Cidr"
+        },
+        "AvailabilityZone": {
+          "Ref": "PrivateSubnet2AvailabilityZone"
+        },
+        "MapPublicIpOnLaunch": false,
+        "Tags": [
+          {
+            "Key": "Name",
+            "Value": {
+              "Fn::Sub": "${AWS::StackName}-private-2"
+            }
+          }
+        ]
+      }
+    },
+    "PrivateNatAddress2": {
+      "Type": "AWS::EC2::EIP",
+      "Condition": "CreateSecondNatGateway",
+      "Properties": {
+        "Domain": "vpc"
+      }
+    },
+    "PrivateNatGateway2": {
+      "Type": "AWS::EC2::NatGateway",
+      "Condition": "CreateSecondNatGateway",
+      "Properties": {
+        "AllocationId": {
+          "Fn::GetAtt": [
+            "PrivateNatAddress2",
+            "AllocationId"
+          ]
+        },
+        "SubnetId": {
+          "Fn::Select": [
+            1,
+            {
+              "Ref": "PublicSubnets"
+            }
+          ]
+        }
+      }
+    },
+    "PrivateRouteTable2": {
+      "Type": "AWS::EC2::RouteTable",
+      "Condition": "CreatePrivateNetwork",
+      "Properties": {
+        "VpcId": {
+          "Ref": "VpcId"
+        }
+      }
+    },
+    "PrivateDefaultRoute2": {
+      "Type": "AWS::EC2::Route",
+      "Condition": "CreatePrivateNetwork",
+      "Properties": {
+        "RouteTableId": {
+          "Ref": "PrivateRouteTable2"
+        },
+        "DestinationCidrBlock": "0.0.0.0/0",
+        "NatGatewayId": {
+          "Fn::If": [
+            "CreateSecondNatGateway",
+            {
+              "Ref": "PrivateNatGateway2"
+            },
+            {
+              "Ref": "PrivateNatGateway1"
+            }
+          ]
+        }
+      }
+    },
+    "PrivateRouteAssociation2": {
+      "Type": "AWS::EC2::SubnetRouteTableAssociation",
+      "Condition": "CreatePrivateNetwork",
+      "Properties": {
+        "SubnetId": {
+          "Ref": "PrivateSubnet2"
+        },
+        "RouteTableId": {
+          "Ref": "PrivateRouteTable2"
+        }
+      }
+    },
+    "TenantRouting": {
+      "Type": "AWS::CloudFormation::Stack",
+      "Condition": "TenantRoutingEnabled",
+      "Properties": {
+        "TemplateURL": {
+          "Fn::Sub": "https://${ArtifactBucket}.s3.${AWS::Region}.${AWS::URLSuffix}/cloudformation/fargate/${TenantRoutingArtifactVersion}/tenant-routing.yaml"
+        },
+        "Parameters": {
+          "VpcId": {
+            "Ref": "VpcId"
+          },
+          "ServiceSubnets": {
+            "Fn::Join": [
+              ",",
+              {
+                "Fn::If": [
+                  "CreatePrivateNetwork",
+                  [
+                    {
+                      "Ref": "PrivateSubnet1"
+                    },
+                    {
+                      "Ref": "PrivateSubnet2"
+                    }
+                  ],
+                  {
+                    "Ref": "PrivateSubnets"
+                  }
+                ]
+              }
+            ]
+          },
+          "ClusterArn": {
+            "Fn::GetAtt": [
+              "Cluster",
+              "Arn"
+            ]
+          },
+          "ClusterName": {
+            "Ref": "Cluster"
+          },
+          "ListenerArn": {
+            "Fn::If": [
+              "CreateLoadBalancer",
+              {
+                "Ref": "HttpsListener"
+              },
+              {
+                "Ref": "ExistingListenerArn"
+              }
+            ]
+          },
+          "LoadBalancerSecurityGroup": {
+            "Fn::If": [
+              "CreateLoadBalancer",
+              {
+                "Ref": "AlbSecurityGroup"
+              },
+              {
+                "Ref": "ExistingLoadBalancerSecurityGroup"
+              }
+            ]
+          },
+          "PlatformStackId": {
+            "Ref": "AWS::StackId"
+          },
+          "CellName": {
+            "Ref": "TenantRoutingCellName"
+          },
+          "RouterImage": {
+            "Ref": "TenantRouterImage"
+          },
+          "ListenerPriority": {
+            "Ref": "TenantRoutingListenerPriority"
+          },
+          "MaxTenants": {
+            "Ref": "TenantRoutingMaxServices"
+          },
+          "RouterMinTasks": {
+            "Ref": "TenantRouterMinTasks"
+          },
+          "RouterMaxTasks": {
+            "Ref": "TenantRouterMaxTasks"
+          },
+          "ArtifactBucket": {
+            "Ref": "ArtifactBucket"
+          },
+          "ArtifactVersion": {
+            "Ref": "TenantRoutingArtifactVersion"
+          },
+          "EnableCdnHostnameRouting": {
+            "Ref": "EnableCdnHostnameRouting"
+          }
         }
       }
     }
@@ -1834,7 +2343,20 @@
         "Fn::Join": [
           ",",
           {
-            "Ref": "PrivateSubnets"
+            "Fn::If": [
+              "CreatePrivateNetwork",
+              [
+                {
+                  "Ref": "PrivateSubnet1"
+                },
+                {
+                  "Ref": "PrivateSubnet2"
+                }
+              ],
+              {
+                "Ref": "PrivateSubnets"
+              }
+            ]
           }
         ]
       }
@@ -1865,6 +2387,103 @@
     "ApplicationBackupBucketName": {
       "Value": {
         "Ref": "ApplicationBackupBucket"
+      },
+      "Condition": "EnableApplicationBackupStore"
+    },
+    "EnabledFeatures": {
+      "Description": "Selected optional services. None means no service is provisioned or attached.",
+      "Value": {
+        "Fn::Sub": "https=${LoadBalancerMode};sql=${DatabaseMode};documentdb=${DocumentDbMode};cache=${RedisMode};files=${FileSystemMode};snapshots=${EnableBackups};application-backups=${EnableApplicationBackups}"
+      }
+    },
+    "TenantRoutingCapabilities": {
+      "Condition": "TenantRoutingEnabled",
+      "Value": {
+        "Fn::GetAtt": [
+          "TenantRouting",
+          "Outputs.TenantRoutingCapabilities"
+        ]
+      }
+    },
+    "TenantRoutingProviderArn": {
+      "Condition": "TenantRoutingEnabled",
+      "Value": {
+        "Fn::GetAtt": [
+          "TenantRouting",
+          "Outputs.TenantRoutingProviderArn"
+        ]
+      }
+    },
+    "TenantRoutingNamespaceId": {
+      "Condition": "TenantRoutingEnabled",
+      "Value": {
+        "Fn::GetAtt": [
+          "TenantRouting",
+          "Outputs.TenantRoutingNamespaceId"
+        ]
+      }
+    },
+    "TenantRoutingNamespaceName": {
+      "Condition": "TenantRoutingEnabled",
+      "Value": {
+        "Fn::GetAtt": [
+          "TenantRouting",
+          "Outputs.TenantRoutingNamespaceName"
+        ]
+      }
+    },
+    "TenantRouterSecurityGroup": {
+      "Condition": "TenantRoutingEnabled",
+      "Value": {
+        "Fn::GetAtt": [
+          "TenantRouting",
+          "Outputs.TenantRouterSecurityGroup"
+        ]
+      }
+    },
+    "TenantRouteTableName": {
+      "Condition": "TenantRoutingEnabled",
+      "Value": {
+        "Fn::GetAtt": [
+          "TenantRouting",
+          "Outputs.TenantRouteTableName"
+        ]
+      }
+    },
+    "TenantRouterOriginSecretArn": {
+      "Condition": "TenantRoutingEnabled",
+      "Value": {
+        "Fn::GetAtt": [
+          "TenantRouting",
+          "Outputs.TenantRouterOriginSecretArn"
+        ]
+      }
+    },
+    "TenantViewerHostnameFunctionArn": {
+      "Condition": "TenantRoutingEnabled",
+      "Value": {
+        "Fn::GetAtt": [
+          "TenantRouting",
+          "Outputs.TenantViewerHostnameFunctionArn"
+        ]
+      }
+    },
+    "TenantRoutingCellName": {
+      "Condition": "TenantRoutingEnabled",
+      "Value": {
+        "Fn::GetAtt": [
+          "TenantRouting",
+          "Outputs.TenantRoutingCellName"
+        ]
+      }
+    },
+    "TenantRoutingMaxServices": {
+      "Condition": "TenantRoutingEnabled",
+      "Value": {
+        "Fn::GetAtt": [
+          "TenantRouting",
+          "Outputs.TenantRoutingMaxServices"
+        ]
       }
     }
   },
@@ -2014,6 +2633,57 @@
           "Condition": "HasRedis"
         }
       ]
+    },
+    "EnableApplicationBackupStore": {
+      "Fn::Equals": [
+        {
+          "Ref": "EnableApplicationBackups"
+        },
+        "true"
+      ]
+    },
+    "CreatePrivateNetwork": {
+      "Fn::Equals": [
+        {
+          "Ref": "PrivateNetworkMode"
+        },
+        "Create"
+      ]
+    },
+    "CreateSecondNatGateway": {
+      "Fn::And": [
+        {
+          "Condition": "CreatePrivateNetwork"
+        },
+        {
+          "Fn::Equals": [
+            {
+              "Ref": "NatGatewayMode"
+            },
+            "PerAZ"
+          ]
+        }
+      ]
+    },
+    "HasRecoveryImportPrincipal": {
+      "Fn::Not": [
+        {
+          "Fn::Equals": [
+            {
+              "Ref": "RecoveryImportPrincipalArn"
+            },
+            ""
+          ]
+        }
+      ]
+    },
+    "TenantRoutingEnabled": {
+      "Fn::Equals": [
+        {
+          "Ref": "EnableTenantRouting"
+        },
+        "true"
+      ]
     }
   },
   "Rules": {
@@ -2103,11 +2773,23 @@
     },
     "NewDatabaseInputs": {
       "RuleCondition": {
-        "Fn::Equals": [
+        "Fn::And": [
           {
-            "Ref": "DatabaseMode"
+            "Fn::Equals": [
+              {
+                "Ref": "DatabaseMode"
+              },
+              "Create"
+            ]
           },
-          "Create"
+          {
+            "Fn::Equals": [
+              {
+                "Ref": "PrivateNetworkMode"
+              },
+              "Existing"
+            ]
+          }
         ]
       },
       "Assertions": [
@@ -2259,11 +2941,23 @@
     },
     "NewDocumentDbSubnets": {
       "RuleCondition": {
-        "Fn::Equals": [
+        "Fn::And": [
           {
-            "Ref": "DocumentDbMode"
+            "Fn::Equals": [
+              {
+                "Ref": "DocumentDbMode"
+              },
+              "Create"
+            ]
           },
-          "Create"
+          {
+            "Fn::Equals": [
+              {
+                "Ref": "PrivateNetworkMode"
+              },
+              "Existing"
+            ]
+          }
         ]
       },
       "Assertions": [
@@ -2328,11 +3022,23 @@
     },
     "NewFileSystemSubnets": {
       "RuleCondition": {
-        "Fn::Equals": [
+        "Fn::And": [
           {
-            "Ref": "FileSystemMode"
+            "Fn::Equals": [
+              {
+                "Ref": "FileSystemMode"
+              },
+              "Create"
+            ]
           },
-          "Create"
+          {
+            "Fn::Equals": [
+              {
+                "Ref": "PrivateNetworkMode"
+              },
+              "Existing"
+            ]
+          }
         ]
       },
       "Assertions": [
@@ -2427,11 +3133,23 @@
     },
     "NewRedisSubnets": {
       "RuleCondition": {
-        "Fn::Equals": [
+        "Fn::And": [
           {
-            "Ref": "RedisMode"
+            "Fn::Equals": [
+              {
+                "Ref": "RedisMode"
+              },
+              "Create"
+            ]
           },
-          "Create"
+          {
+            "Fn::Equals": [
+              {
+                "Ref": "PrivateNetworkMode"
+              },
+              "Existing"
+            ]
+          }
         ]
       },
       "Assertions": [
@@ -2505,6 +3223,372 @@
           "AssertDescription": "Existing DocumentDB requires its administrator secret ARN for isolated tenant allocation."
         }
       ]
+    },
+    "NewPrivateNetworkInputs": {
+      "RuleCondition": {
+        "Fn::Equals": [
+          {
+            "Ref": "PrivateNetworkMode"
+          },
+          "Create"
+        ]
+      },
+      "Assertions": [
+        {
+          "Assert": {
+            "Fn::Not": [
+              {
+                "Fn::Equals": [
+                  {
+                    "Ref": "PrivateSubnet1Cidr"
+                  },
+                  ""
+                ]
+              }
+            ]
+          },
+          "AssertDescription": "PrivateSubnet1Cidr is required when creating private networking."
+        },
+        {
+          "Assert": {
+            "Fn::Not": [
+              {
+                "Fn::Equals": [
+                  {
+                    "Ref": "PrivateSubnet2Cidr"
+                  },
+                  ""
+                ]
+              }
+            ]
+          },
+          "AssertDescription": "PrivateSubnet2Cidr is required when creating private networking."
+        },
+        {
+          "Assert": {
+            "Fn::Not": [
+              {
+                "Fn::Equals": [
+                  {
+                    "Ref": "PrivateSubnet1AvailabilityZone"
+                  },
+                  ""
+                ]
+              }
+            ]
+          },
+          "AssertDescription": "PrivateSubnet1AvailabilityZone is required when creating private networking."
+        },
+        {
+          "Assert": {
+            "Fn::Not": [
+              {
+                "Fn::Equals": [
+                  {
+                    "Ref": "PrivateSubnet2AvailabilityZone"
+                  },
+                  ""
+                ]
+              }
+            ]
+          },
+          "AssertDescription": "PrivateSubnet2AvailabilityZone is required when creating private networking."
+        },
+        {
+          "Assert": {
+            "Fn::Not": [
+              {
+                "Fn::Equals": [
+                  {
+                    "Ref": "PrivateSubnet1Cidr"
+                  },
+                  {
+                    "Ref": "PrivateSubnet2Cidr"
+                  }
+                ]
+              }
+            ]
+          },
+          "AssertDescription": "Private subnets must have distinct CIDRs and Availability Zones."
+        },
+        {
+          "Assert": {
+            "Fn::Not": [
+              {
+                "Fn::Equals": [
+                  {
+                    "Ref": "PrivateSubnet1AvailabilityZone"
+                  },
+                  {
+                    "Ref": "PrivateSubnet2AvailabilityZone"
+                  }
+                ]
+              }
+            ]
+          },
+          "AssertDescription": "Private subnets must have distinct CIDRs and Availability Zones."
+        },
+        {
+          "Assert": {
+            "Fn::Not": [
+              {
+                "Fn::Contains": [
+                  {
+                    "Ref": "PublicSubnets"
+                  },
+                  ""
+                ]
+              }
+            ]
+          },
+          "AssertDescription": "Public subnets with an internet gateway are required for NAT gateways."
+        }
+      ]
+    },
+    "ExistingPrivateNetworkInputs": {
+      "RuleCondition": {
+        "Fn::Equals": [
+          {
+            "Ref": "PrivateNetworkMode"
+          },
+          "Existing"
+        ]
+      },
+      "Assertions": [
+        {
+          "Assert": {
+            "Fn::Not": [
+              {
+                "Fn::Contains": [
+                  {
+                    "Ref": "PrivateSubnets"
+                  },
+                  ""
+                ]
+              }
+            ]
+          },
+          "AssertDescription": "Provide existing private service subnets, or choose Create private networking."
+        }
+      ]
+    },
+    "TenantRoutingInputsRequired": {
+      "RuleCondition": {
+        "Fn::Equals": [
+          {
+            "Ref": "EnableTenantRouting"
+          },
+          "true"
+        ]
+      },
+      "Assertions": [
+        {
+          "Assert": {
+            "Fn::And": [
+              {
+                "Fn::Not": [
+                  {
+                    "Fn::Equals": [
+                      {
+                        "Ref": "LoadBalancerMode"
+                      },
+                      "None"
+                    ]
+                  }
+                ]
+              },
+              {
+                "Fn::Not": [
+                  {
+                    "Fn::Equals": [
+                      {
+                        "Ref": "TenantRoutingCellName"
+                      },
+                      ""
+                    ]
+                  }
+                ]
+              },
+              {
+                "Fn::Not": [
+                  {
+                    "Fn::Equals": [
+                      {
+                        "Ref": "TenantRouterImage"
+                      },
+                      ""
+                    ]
+                  }
+                ]
+              },
+              {
+                "Fn::Not": [
+                  {
+                    "Fn::Equals": [
+                      {
+                        "Ref": "TenantRoutingArtifactVersion"
+                      },
+                      ""
+                    ]
+                  }
+                ]
+              }
+            ]
+          },
+          "AssertDescription": "Tenant routing requires HTTPS load balancing, a unique cell name, an approved image digest and published routing artifacts."
+        }
+      ]
+    }
+  },
+  "Metadata": {
+    "AWS::CloudFormation::Interface": {
+      "ParameterGroups": [
+        {
+          "Label": {
+            "default": "Network and HTTPS"
+          },
+          "Parameters": [
+            "VpcId",
+            "PublicSubnets",
+            "PrivateSubnets",
+            "LoadBalancerMode",
+            "CertificateArn",
+            "ExistingListenerArn",
+            "ExistingLoadBalancerSecurityGroup"
+          ]
+        },
+        {
+          "Label": {
+            "default": "Private networking (optional creation)"
+          },
+          "Parameters": [
+            "PrivateNetworkMode",
+            "PrivateSubnet1Cidr",
+            "PrivateSubnet2Cidr",
+            "PrivateSubnet1AvailabilityZone",
+            "PrivateSubnet2AvailabilityZone",
+            "NatGatewayMode"
+          ]
+        },
+        {
+          "Label": {
+            "default": "SQL database (optional)"
+          },
+          "Parameters": [
+            "DatabaseMode",
+            "DatabaseMinCapacity",
+            "DatabaseMaxCapacity",
+            "ExistingDatabaseClusterArn",
+            "ExistingDatabaseSecretArn",
+            "ExistingDatabaseEndpoint",
+            "ExistingDatabaseSecurityGroup"
+          ]
+        },
+        {
+          "Label": {
+            "default": "Document database (optional)"
+          },
+          "Parameters": [
+            "DocumentDbMode",
+            "DocumentDbInstanceClass",
+            "DocumentDbAdminPassword",
+            "ExistingDocumentDbArn",
+            "ExistingDocumentDbEndpoint",
+            "ExistingDocumentDbSecurityGroup",
+            "ExistingDocumentDbAdminSecretArn"
+          ]
+        },
+        {
+          "Label": {
+            "default": "Cache (optional)"
+          },
+          "Parameters": [
+            "RedisMode",
+            "ExistingRedisArn",
+            "ExistingRedisEndpoint",
+            "ExistingRedisSecurityGroup",
+            "ExistingRedisUserGroupId"
+          ]
+        },
+        {
+          "Label": {
+            "default": "Shared files (optional)"
+          },
+          "Parameters": [
+            "FileSystemMode",
+            "ExistingFileSystemId",
+            "ExistingFileSystemSecurityGroup"
+          ]
+        },
+        {
+          "Label": {
+            "default": "Backups (optional)"
+          },
+          "Parameters": [
+            "EnableBackups",
+            "BackupRetentionDays",
+            "BackupSchedule",
+            "EnableApplicationBackups",
+            "RecoveryImportPrincipalArn"
+          ]
+        },
+        {
+          "Label": {
+            "default": "Release artifacts"
+          },
+          "Parameters": [
+            "ArtifactBucket"
+          ]
+        },
+        {
+          "Label": {
+            "default": "Tenant routing (optional)"
+          },
+          "Parameters": [
+            "EnableTenantRouting",
+            "TenantRoutingCellName",
+            "TenantRouterImage",
+            "TenantRoutingArtifactVersion",
+            "TenantRoutingListenerPriority",
+            "TenantRoutingMaxServices",
+            "TenantRouterMinTasks",
+            "TenantRouterMaxTasks",
+            "EnableCdnHostnameRouting"
+          ]
+        }
+      ],
+      "ParameterLabels": {
+        "LoadBalancerMode": {
+          "default": "HTTPS load balancer"
+        },
+        "DatabaseMode": {
+          "default": "SQL database"
+        },
+        "DocumentDbMode": {
+          "default": "Document database"
+        },
+        "RedisMode": {
+          "default": "Redis / Valkey cache"
+        },
+        "FileSystemMode": {
+          "default": "Shared file system"
+        },
+        "EnableBackups": {
+          "default": "Infrastructure snapshots"
+        },
+        "EnableApplicationBackups": {
+          "default": "Application backup and restore store"
+        },
+        "BackupRetentionDays": {
+          "default": "Backup retention (days)"
+        },
+        "PrivateNetworkMode": {
+          "default": "Private task networking"
+        },
+        "NatGatewayMode": {
+          "default": "Outbound availability"
+        }
+      }
     }
   }
 }

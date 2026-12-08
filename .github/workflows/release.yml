@@ -25,10 +25,35 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '26'
       - name: Validate platform and recovery lifecycle
         run: |
-          node tests/catalog.test.mjs
+          npm test
           python3 -m unittest discover -s tests -p '*_test.py'
+      - name: Validate tenant routing templates and image
+        run: |
+          python3 -m pip install cfn-lint boto3
+          cfn-lint --non-zero-exit-code error devops/cloudformation/apphub.yaml devops/cloudformation/tenant-routing.yaml devops/cloudformation/routed-application.yaml devops/cloudformation/routing-test-assets.yaml
+          docker build -t apphub-router:validation runtime/router
+      - name: Verify atomic routing claims against DynamoDB Local
+        run: |
+          docker run -d --name apphub-routing-db -p 127.0.0.1:8000:8000 amazon/dynamodb-local:latest -jar DynamoDBLocal.jar -sharedDb -inMemory
+          trap 'docker rm -f apphub-routing-db >/dev/null' EXIT
+          python3 - <<'PY'
+          import boto3, time
+          client = boto3.client('dynamodb', endpoint_url='http://127.0.0.1:8000', region_name='us-east-1', aws_access_key_id='local', aws_secret_access_key='local')
+          for attempt in range(30):
+              try:
+                  client.list_tables()
+                  break
+              except Exception:
+                  if attempt == 29:
+                      raise
+                  time.sleep(1)
+          PY
+          DYNAMODB_ENDPOINT=http://127.0.0.1:8000 python3 tests/tenant_routing_dynamodb_integration.py
       - uses: aws-actions/configure-aws-credentials@v4
         with:
           aws-region: ${{ env.AWS_REGION }}
@@ -37,4 +62,12 @@ jobs:
       - name: Publish versioned Fargate deployment artifacts
         env:
           INPUT_VERSION: ${{ inputs.release_version }}
-        run: bash bin/publish-release.sh "${INPUT_VERSION:-${GITHUB_REF_NAME#v}}"
+          FARGATE_ROUTER_REPOSITORY: ${{ vars.FARGATE_ROUTER_REPOSITORY }}
+        run: |
+          version="${INPUT_VERSION:-${GITHUB_REF_NAME#v}}"
+          if [[ -z "$FARGATE_ROUTER_REPOSITORY" ]]; then
+            export FARGATE_ROUTER_REPOSITORY="$(aws cloudformation describe-stacks --stack-name apphub-release-publisher --query 'Stacks[0].Outputs[?OutputKey==`RouterRepositoryUri`].OutputValue | [0]' --output text)"
+          fi
+          bash bin/publish-router.sh "$version"
+          export FARGATE_ROUTER_IMAGE="$(cat artifacts/router-image.txt)"
+          bash bin/publish-release.sh "$version"

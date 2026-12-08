@@ -1,5 +1,8 @@
 # Fargate App Hub
 
+Optional private tenant routing is described in [TENANT-ROUTING.md](TENANT-ROUTING.md).
+It adds a shared routing tier without changing existing applications automatically.
+
 Fargate App Hub is an Amazon ECS Fargate platform, not Kubernetes. A shared application load balancer routes application domains to independently managed services. Each application retains both standalone installation and Fargate App Hub installation through its own full and existing-infrastructure CloudFormation templates.
 
 ## Usage
@@ -10,7 +13,7 @@ Use `bash open-fargate.sh plan CREATE open-fargate-create path/to/private.parame
 
 ## Independent application deployments
 
-Use each app's full template for standalone installation or existing template to attach to Fargate App Hub using Cluster, ListenerArn, LoadBalancerSecurityGroup, VpcId and private service subnets. Each app needs its own host rules, target groups, domain certificate, and data resources. Optional DNS changes must not replace existing records without a reviewed cutover. The shared HTTP listener redirects to HTTPS; its default HTTPS response is 404 for unregistered hosts.
+Use each app's full template for standalone installation or its compatible attachment template for Fargate AppHub. Direct ALB mode uses Cluster, ListenerArn, LoadBalancerSecurityGroup, VpcId and private service subnets, with per-app host rules and target groups. Shared tenant mode instead uses the routing capability outputs and private service discovery; apps add no ALB rules or target groups. Both modes belong to this same catalog product. Each app keeps ownership of its data and permissions. Optional DNS changes must not replace existing records without a reviewed cutover. The shared HTTP listener redirects to HTTPS; unregistered hosts return 404.
 
 Four applications are identified: OpenADA, GuardScale, AutoVision, and SmartDetector. Osirus stays separate. The fifth application is pending identification.
 
@@ -125,3 +128,29 @@ The cluster product has one canonical CloudFormation installer: `devops/cloudfor
 The official template uses Delete for stack-owned resources, including replacement policies; it does not silently detach retained AWS resources. Database deletion protection is disabled in this new-product template so an approved CloudFormation product deletion can finish. Existing-mode services are never created or deleted by this stack. Treat product deletion and data-resource replacement as destructive operations requiring backup/migration review.
 
 AWS Backup refuses to delete a vault that still contains recovery points. Resolve the backup retention choice before deleting the platform: preserve required backups in an explicitly managed external vault or explicitly remove them through Backup Manager. Cloud must keep the stack/resource record until CloudFormation confirms DELETE_COMPLETE; a failed or blocked deletion is not a successful removal. No automatic backup-purge Lambda or alternate installer is added.
+
+## Optional services for dedicated installations
+
+A dedicated installation can run compute only, or independently create/attach its
+HTTPS load balancer, Aurora MySQL, DocumentDB, Redis/Valkey and shared EFS. Set a
+service's mode to `None` to omit it; data services default to `None`. DynamoDB and
+SQS remain application-owned and are never provisioned by the AppHub platform.
+Cloud's launch form groups these choices by service using the standard
+CloudFormation interface metadata.
+
+Infrastructure snapshots (`EnableBackups`) and the private application recovery
+store (`EnableApplicationBackups`) are independent options. The recovery store
+continues to default to enabled for compatibility. Disabling it omits its bucket,
+IAM role, cleanup function and lifecycle resource, and disables Cloud application
+backup/restore for that host. Disabling an existing populated recovery store is a
+destructive change: review its CloudFormation change set and preserve required
+recovery copies first. These options do not change existing installations until
+an explicit update is executed.
+
+For CMSCritic, select `DatabaseMode=Create`, `RedisMode=Create`,
+`DocumentDbMode=None`, `FileSystemMode=None`, `EnableBackups=true` and
+`EnableApplicationBackups=true`. Keep the daily content import disabled until
+launch. Task lifecycle logging is core management infrastructure, so compute-only
+installations retain it for usage visibility. Private task subnets need outbound
+connectivity; public subnets with an internet gateway alone do not provide this
+for tasks without public IP addresses.
