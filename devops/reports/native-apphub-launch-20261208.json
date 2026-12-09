@@ -1,5 +1,5 @@
 {
-  "checked_at_utc": "2026-12-09T15:50:41.168864+00:00",
+  "checked_at_utc": "2026-12-09T17:11:03.018441+00:00",
   "launch_path": "Native Cloud catalog purchase and cluster configuration; Cloud-managed reviewed CREATE change set",
   "organization": "solodev",
   "organization_id": "44444444-4444-4444-8444-444444444444",
@@ -30,7 +30,7 @@
     "unregistered_host": 404,
     "forged_hostname_override": 403
   },
-  "data_services": "Pending: reuse existing solodev-fargate-apphub managed data services; no new database/cache/filesystem provisioned.",
+  "data_services": "Existing MySQL, DocumentDB, Redis and EFS reused from solodev-fargate-apphub. Source parameters and outputs verified unchanged.",
   "production_platform": "Verified unchanged parameters and outputs",
   "test_cleanup": "All six disposable routing stacks DELETE_COMPLETE; six reviewed deployment artifacts removed",
   "release_pipeline": "https://github.com/techcto/fargate/actions/runs/48337712665",
@@ -41,7 +41,7 @@
     "ready": false,
     "portal_deployment": "Unchanged; Portal itself stays on its existing cluster.",
     "target": "New managed CMS applications on solodev-apphub-routing.",
-    "live_changes_this_stage": "AppHub upgraded to 0.1.18 through native Cloud. Separate new hosted offering created in draft. Cloud 2.4.400 configuration regression rolled back to 2.4.399; corrected 2.4.402 tag pipeline stopped before deployment.",
+    "live_changes_this_stage": "AppHub 0.1.18, CMS 11.12.167 smoke installation and Portal 0.1.213 are live. Separate new hosting offering is published and approved; existing hosting offering and customer deployments preserved.",
     "prepared_changes": [
       "CMS opt-in private-discovery-v1 attachment without per-CMS ALB rule or target group.",
       "Owner-only existing managed data reuse with same-account/provider/VPC guards and source deletion protection.",
@@ -53,33 +53,64 @@
       "managed_data_additions": 4,
       "cms_attachment_and_recovery": 5,
       "existing_hosting_and_workload_policy": 24,
-      "cloud_targeted_routing_data_lifecycle_wiring": "21 tests, 45 assertions passed"
+      "cloud_targeted_routing_data_lifecycle_wiring": "21 tests, 45 assertions passed",
+      "parameter_completion_and_shared_ownership": "7 tests, 21 assertions passed",
+      "route_update_guard": "27 tests, 38 assertions passed; AppHub provider 15 tests passed"
     },
     "remaining": [
-      "Rerun stopped existing Cloud tag pipeline 7708; deploy reviewed image-only change set after success.",
-      "Connect existing managed data and attach existing solodev.cloud wildcard certificate through native Cloud configuration.",
-      "Verify native CMS launch, health, public website route and tenant isolation on the new AppHub.",
-      "Publish new hosting offering and Connect plan only after CMS verification.",
-      "Native-upgrade Portal to 0.1.213 and verify authenticated launch flow."
+      "Build and deploy Cloud 2.4.404 through reviewed image-only update.",
+      "Verify post-launch website registration and remove temporary extra site after its route test.",
+      "User-authenticated Portal checkout/launch smoke test: saved Portal session is expired."
     ],
     "limitations": [
-      "Shared registration supports at most 20 exact hostnames per CMS including administration.",
-      "No live tenant launch tested on the new cluster yet.",
+      "Shared registration supports at most 20 exact hostnames per CMS, including administration and generated website origin/staging aliases.",
       "Application backup bucket is optional and not configured on the new cluster; existing backend infrastructure backups remain on the source AppHub.",
-      "Portal authenticated smoke verification awaits refreshed private session."
+      "Authenticated Portal checkout/launch and cross-tenant adversarial testing were not exercised.",
+      "Test CMS retained for review; no deletion smoke test was performed on this new CMS.",
+      "MCP remains on its existing direct ALB routing contract; this CMS test verifies private discovery for CMS only."
     ],
     "commits": {
-      "cloud": "5eb78f907",
+      "cloud": "b9b2e7b77",
       "cms": "ad5c3f317",
       "portal": "46f640e",
       "apphub": "704e7f1"
     },
     "template_validation": "cfn-lint reports no errors; optional security-group references have three W1030 warnings (two pre-existing screenshot references, one guarded router reference).",
     "releases": {
-      "cms": "11.12.167: build successful",
-      "portal": "0.1.213: build successful, not deployed",
-      "apphub": "0.1.18: build successful, deployed",
-      "cloud": "2.4.402: tag pushed; pipeline stopped, not deployed"
+      "cms": "11.12.167: built and native smoke installation live",
+      "portal": "0.1.213: built, native upgrade complete",
+      "apphub": "0.1.18: built, native upgrade complete",
+      "cloud": "2.4.402 live; 2.4.404 tagged, includes inventory completion and hostname-only route update guard fixes"
+    },
+    "smoke_installation": {
+      "name": "cms-routing-test",
+      "cloud_url": "https://cloud.spacemade.com/o/solodev/services/cms-routing-test",
+      "admin_url": "https://cms-routing-test.solodev1.com",
+      "public_site": "https://cms-routing-test.solodev.cloud",
+      "cloud_state": "live",
+      "health_http": 200,
+      "public_https_http": 200,
+      "certificate_verify_result": 0,
+      "sso_realm": "solodev",
+      "sso_login_form_http": 200,
+      "unauthenticated_dashboard_http": 302,
+      "healthy_tasks": 1,
+      "task_load_balancers": 0,
+      "private_discovery": true,
+      "listener_rules_before": 2,
+      "listener_rules_after": 2,
+      "unregistered_host_http": 404,
+      "forged_hostname_override_http": 403,
+      "site_build_status": "ready",
+      "public_dns_google_status": 0
+    },
+    "selection": {
+      "portal_parameter": "CloudHostingItem",
+      "portal_value": "solodev-fargate-routing-hosting",
+      "hosted_resource_id": "51eb9068-3b24-48a1-98de-2136bb133b4d",
+      "existing_offering": "solodev-fargate-hosting",
+      "new_connect_plan": "portal-hosting-8996e5ae",
+      "connect_plan_price": "0.00"
     }
   }
 }
