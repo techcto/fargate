@@ -1,5 +1,5 @@
 {
-  "checked_at_utc": "2026-12-09T18:04:22.499308+00:00",
+  "checked_at_utc": "2026-12-09T18:55:24.854567+00:00",
   "launch_path": "Native Cloud catalog purchase and cluster configuration; Cloud-managed reviewed CREATE change set",
   "organization": "solodev",
   "organization_id": "44444444-4444-4444-8444-444444444444",
@@ -60,7 +60,7 @@
     },
     "remaining": [
       "Authenticated Portal launch/checkout verification by the user or Goyal; saved Portal session is expired.",
-      "Separate native Cloud selected-zone website form issue: DNS records can be created before the Site has an ID, leaving object_id unset. Reservation-first registration is verified; ownership checks were not relaxed."
+      "Final selected-domain Cloud form live regression test awaits refreshed console authentication (401 after deployment). Code fix is deployed and unit-tested."
     ],
     "limitations": [
       "Shared registration supports at most 20 exact hostnames per CMS, including administration and generated origin/staging aliases.",
@@ -80,7 +80,7 @@
       "cms": "11.12.167: built and native smoke installation live",
       "portal": "0.1.213: built, native upgrade complete",
       "apphub": "0.1.18: built, native upgrade complete",
-      "cloud": "2.4.404: build successful, reviewed image-only deployment UPDATE_COMPLETE"
+      "cloud": "2.4.405: build successful, reviewed image-only deployment UPDATE_COMPLETE"
     },
     "smoke_installation": {
       "name": "cms-routing-test",
@@ -121,6 +121,14 @@
       "new_connect_plan": "portal-hosting-8996e5ae",
       "connect_plan_price": "0.00"
     },
-    "cleanup": "Removed two earlier test websites through native Cloud, verified route removal and retained-site health. Removed 40 unexecuted hostname-only test-stack change sets after privately backing up their reviews; no application resources or data were deleted by change-set cleanup."
+    "cleanup": "Removed two earlier test websites through native Cloud, verified route removal and retained-site health. Removed 40 unexecuted hostname-only test-stack change sets after privately backing up their reviews; no application resources or data were deleted by change-set cleanup.",
+    "native_console_dns_fix": {
+      "commit": "7c0529584",
+      "version": "2.4.405",
+      "behavior": "Managed CMS DNS registration is deferred until the Site is persisted and its native build completes. Existing routing ownership checks remain unchanged.",
+      "tests": "13 focused tests, 99 assertions passed. Selected-domain regression fails against the previous code for both container and deployment CMS types.",
+      "live_form_test": "Pending renewed console session; existing public test website remains available.",
+      "broader_local_suite": "Database-dependent Site tests require the local mysql service, which was unavailable in the host environment."
+    }
   }
 }
