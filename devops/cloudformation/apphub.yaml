@@ -300,6 +300,12 @@
         "false"
       ],
       "Description": "Enable only after viewer-host sanitizer and private origin secret are configured on CDN origins."
+    },
+    "WebsiteCertificateArn": {
+      "Type": "String",
+      "Default": "",
+      "AllowedPattern": "^$|^arn:aws(?:-[a-z]+)?:acm:[a-z0-9-]+:[0-9]{12}:certificate/[a-zA-Z0-9-]+$",
+      "Description": "Optional additional issued certificate for public website addresses on an AppHub-owned HTTPS listener. Reuses a certificate; never requests one."
     }
   },
   "Resources": {
@@ -2042,6 +2048,22 @@
           }
         }
       }
+    },
+    "WebsiteCertificate": {
+      "Type": "AWS::ElasticLoadBalancingV2::ListenerCertificate",
+      "Condition": "WebsiteCertificateEnabled",
+      "Properties": {
+        "ListenerArn": {
+          "Ref": "HttpsListener"
+        },
+        "Certificates": [
+          {
+            "CertificateArn": {
+              "Ref": "WebsiteCertificateArn"
+            }
+          }
+        ]
+      }
     }
   },
   "Outputs": {
@@ -2683,6 +2705,28 @@
           "Ref": "EnableTenantRouting"
         },
         "true"
+      ]
+    },
+    "HasWebsiteCertificate": {
+      "Fn::Not": [
+        {
+          "Fn::Equals": [
+            {
+              "Ref": "WebsiteCertificateArn"
+            },
+            ""
+          ]
+        }
+      ]
+    },
+    "WebsiteCertificateEnabled": {
+      "Fn::And": [
+        {
+          "Condition": "CreateLoadBalancer"
+        },
+        {
+          "Condition": "HasWebsiteCertificate"
+        }
       ]
     }
   },
@@ -3438,6 +3482,50 @@
           "AssertDescription": "Tenant routing requires HTTPS load balancing, a unique cell name, an approved image digest and published routing artifacts."
         }
       ]
+    },
+    "WebsiteCertificateListenerRequired": {
+      "RuleCondition": {
+        "Fn::Not": [
+          {
+            "Fn::Equals": [
+              {
+                "Ref": "WebsiteCertificateArn"
+              },
+              ""
+            ]
+          }
+        ]
+      },
+      "Assertions": [
+        {
+          "Assert": {
+            "Fn::Equals": [
+              {
+                "Ref": "LoadBalancerMode"
+              },
+              "Create"
+            ]
+          },
+          "AssertDescription": "Attach the website certificate through the stack that owns the HTTPS listener."
+        },
+        {
+          "Assert": {
+            "Fn::Not": [
+              {
+                "Fn::Equals": [
+                  {
+                    "Ref": "WebsiteCertificateArn"
+                  },
+                  {
+                    "Ref": "CertificateArn"
+                  }
+                ]
+              }
+            ]
+          },
+          "AssertDescription": "The primary certificate is already attached; select a different additional certificate."
+        }
+      ]
     }
   },
   "Metadata": {
@@ -3454,7 +3542,8 @@
             "LoadBalancerMode",
             "CertificateArn",
             "ExistingListenerArn",
-            "ExistingLoadBalancerSecurityGroup"
+            "ExistingLoadBalancerSecurityGroup",
+            "WebsiteCertificateArn"
           ]
         },
         {

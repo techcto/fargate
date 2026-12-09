@@ -63,3 +63,13 @@ test('private networking creates isolated routes and supports single or per-AZ N
   for(const name of ['PrivateDefaultRoute1','PrivateDefaultRoute2'])assert.ok(r[name].Properties.RouteTableId.Ref.startsWith('PrivateRouteTable'));
  }
 });
+
+test('website TLS reuses one issued certificate on the AppHub-owned listener and leaves defaults unchanged',()=>{
+ assert.equal('WebsiteCertificate' in selected(),false);
+ const resources=selected({LoadBalancerMode:'Create',CertificateArn:'primary',WebsiteCertificateArn:'website'});
+ assert.equal(resources.WebsiteCertificate.Type,'AWS::ElasticLoadBalancingV2::ListenerCertificate');
+ assert.deepEqual(resources.WebsiteCertificate.Properties.ListenerArn,{Ref:'HttpsListener'});
+ assert.deepEqual(resources.WebsiteCertificate.Properties.Certificates,[{CertificateArn:{Ref:'WebsiteCertificateArn'}}]);
+ assert.equal(Object.values(resources).some(r=>r.Type==='AWS::CertificateManager::Certificate'),false);
+ assert.equal('WebsiteCertificate' in selected({LoadBalancerMode:'Existing',WebsiteCertificateArn:'website'}),false);
+});
