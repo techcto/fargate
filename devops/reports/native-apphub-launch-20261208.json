@@ -1,10 +1,10 @@
 {
-  "checked_at_utc": "2026-12-08T20:33:13.264141+00:00",
+  "checked_at_utc": "2026-12-09T15:50:41.168864+00:00",
   "launch_path": "Native Cloud catalog purchase and cluster configuration; Cloud-managed reviewed CREATE change set",
   "organization": "solodev",
   "organization_id": "44444444-4444-4444-8444-444444444444",
   "catalog_item": "fargate-app-hub",
-  "catalog_version": "0.1.17",
+  "catalog_version": "0.1.18",
   "cluster_id": "51eb9068-3b24-48a1-98de-2136bb133b4d",
   "cluster_name": "solodev-apphub-routing",
   "cloud_status": "live",
@@ -12,7 +12,7 @@
   "aws_account": "501911125390",
   "region": "us-east-1",
   "stack_id": "arn:aws:cloudformation:us-east-1:501911125390:stack/solodev-apphub-routing/501459c0-f345-11f1-806d-0affe4c16f09",
-  "stack_status": "CREATE_COMPLETE",
+  "stack_status": "UPDATE_COMPLETE",
   "router_image": "951157235292.dkr.ecr.us-east-1.amazonaws.com/solodev/fargate-apphub-router@sha256:374667153f9980e7d7dcf040dab50cc95d240b4cd9f6ce0e18ccf0387bf7a20a",
   "routing": {
     "capability": "private-discovery-v1",
@@ -30,11 +30,56 @@
     "unregistered_host": 404,
     "forged_hostname_override": 403
   },
-  "data_services": "None; no application data resources or backup stores provisioned",
+  "data_services": "Pending: reuse existing solodev-fargate-apphub managed data services; no new database/cache/filesystem provisioned.",
   "production_platform": "Verified unchanged parameters and outputs",
   "test_cleanup": "All six disposable routing stacks DELETE_COMPLETE; six reviewed deployment artifacts removed",
-  "release_pipeline": "https://github.com/techcto/fargate/actions/runs/48151906270",
+  "release_pipeline": "https://github.com/techcto/fargate/actions/runs/48337712665",
   "release_result": "success",
   "release_steps": "Original four steps preserved; no additional publisher bootstrap workflow or IAM changes",
-  "scope": "Native launch and smoke verification; sustained capacity and failover benchmarks remain separate"
+  "scope": "Native launch and smoke verification; sustained capacity and failover benchmarks remain separate",
+  "portal_cms_launch_readiness": {
+    "ready": false,
+    "portal_deployment": "Unchanged; Portal itself stays on its existing cluster.",
+    "target": "New managed CMS applications on solodev-apphub-routing.",
+    "live_changes_this_stage": "AppHub upgraded to 0.1.18 through native Cloud. Separate new hosted offering created in draft. Cloud 2.4.400 configuration regression rolled back to 2.4.399; corrected 2.4.402 tag pipeline stopped before deployment.",
+    "prepared_changes": [
+      "CMS opt-in private-discovery-v1 attachment without per-CMS ALB rule or target group.",
+      "Owner-only existing managed data reuse with same-account/provider/VPC guards and source deletion protection.",
+      "CloudFormation-owned attachment for an existing issued website certificate.",
+      "New Portal managed launches select separate solodev-fargate-routing-hosting offering. Existing Portal hosting and customers remain unchanged."
+    ],
+    "tests": {
+      "cloud_routing": 26,
+      "managed_data_additions": 4,
+      "cms_attachment_and_recovery": 5,
+      "existing_hosting_and_workload_policy": 24,
+      "cloud_targeted_routing_data_lifecycle_wiring": "21 tests, 45 assertions passed"
+    },
+    "remaining": [
+      "Rerun stopped existing Cloud tag pipeline 7708; deploy reviewed image-only change set after success.",
+      "Connect existing managed data and attach existing solodev.cloud wildcard certificate through native Cloud configuration.",
+      "Verify native CMS launch, health, public website route and tenant isolation on the new AppHub.",
+      "Publish new hosting offering and Connect plan only after CMS verification.",
+      "Native-upgrade Portal to 0.1.213 and verify authenticated launch flow."
+    ],
+    "limitations": [
+      "Shared registration supports at most 20 exact hostnames per CMS including administration.",
+      "No live tenant launch tested on the new cluster yet.",
+      "Application backup bucket is optional and not configured on the new cluster; existing backend infrastructure backups remain on the source AppHub.",
+      "Portal authenticated smoke verification awaits refreshed private session."
+    ],
+    "commits": {
+      "cloud": "5eb78f907",
+      "cms": "ad5c3f317",
+      "portal": "46f640e",
+      "apphub": "704e7f1"
+    },
+    "template_validation": "cfn-lint reports no errors; optional security-group references have three W1030 warnings (two pre-existing screenshot references, one guarded router reference).",
+    "releases": {
+      "cms": "11.12.167: build successful",
+      "portal": "0.1.213: build successful, not deployed",
+      "apphub": "0.1.18: build successful, deployed",
+      "cloud": "2.4.402: tag pushed; pipeline stopped, not deployed"
+    }
+  }
 }
