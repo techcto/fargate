@@ -20,6 +20,7 @@ if ! aws ecr describe-repositories --repository-names "$name" --region "$region"
 fi
 # Customer pull grants belong to Cloud subscription entitlements. Publishing
 # must not replace a repository policy with a single customer account.
+bash bin/share-source-images.sh "$name"
 aws ecr get-login-password --region "$region" | docker login --username AWS --password-stdin "$registry"
 tag="router-${version}"
 docker build --platform linux/amd64 -t "${repository}:${tag}" runtime/router
