@@ -8,6 +8,10 @@ version:
   resource_params: |
     engine: fargate
     build:
+      # New installs use the latest verified Aurora release. Intentionally not
+      # UpdateOnUpgrade: existing clusters retain their selected engine version.
+      - ParameterKey: DatabaseEngineVersion
+        ParameterValue: '8.4.mysql_aurora.8.4.12'
       - ParameterKey: TenantRoutingCellName
         ParameterValue: 'hub-${Generator.Hex.12}'
       - ParameterKey: VpcId

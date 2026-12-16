@@ -67,3 +67,10 @@ test('new SQL installations can match MySQL 8.4 without upgrading existing clust
  assert.equal(t.Resources.Database.Properties.EnableHttpEndpoint,true);
  assert.equal(t.Resources.DatabaseWriter.Properties.PubliclyAccessible,false);
 });
+
+test('Cloud new-install SQL defaults pin the latest verified release without automatic database upgrades',()=>{
+ const manifest=readFileSync(new URL('../cloud.yaml',import.meta.url),'utf8');
+ const entry=manifest.match(/- ParameterKey: DatabaseEngineVersion\n\s+ParameterValue: '([^']+)'([\s\S]*?)(?=\n\s+- ParameterKey:)/);
+ assert.equal(entry?.[1],'8.4.mysql_aurora.8.4.12');
+ assert.doesNotMatch(entry?.[2]||'',/UpdateOnUpgrade:\s*true/);
+});
