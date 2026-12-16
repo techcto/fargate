@@ -8,6 +8,8 @@ version:
   resource_params: |
     engine: fargate
     build:
+      - ParameterKey: TenantRoutingCellName
+        ParameterValue: 'hub-${Generator.Hex.12}'
       - ParameterKey: VpcId
         ParameterValue: '${Picker.AWSVPCID}'
       - ParameterKey: PublicSubnets

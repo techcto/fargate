@@ -3697,6 +3697,108 @@
         },
         "PrivateSubnet2AvailabilityZone": {
           "default": "Second availability zone"
+        },
+        "ExistingListenerArn": {
+          "default": "Existing HTTPS listener ARN"
+        },
+        "ExistingLoadBalancerSecurityGroup": {
+          "default": "Existing load balancer security group"
+        },
+        "ExistingDatabaseClusterArn": {
+          "default": "Existing Database Cluster ARN"
+        },
+        "ExistingDatabaseSecretArn": {
+          "default": "Existing Database Secret ARN"
+        },
+        "ExistingDatabaseEndpoint": {
+          "default": "Existing Database Endpoint"
+        },
+        "ExistingDatabaseSecurityGroup": {
+          "default": "Existing Database Security Group"
+        },
+        "DatabaseMinCapacity": {
+          "default": "Minimum SQL capacity (ACU)"
+        },
+        "DatabaseMaxCapacity": {
+          "default": "Maximum SQL capacity (ACU)"
+        },
+        "ExistingDocumentDbArn": {
+          "default": "Existing Document DB ARN"
+        },
+        "ExistingDocumentDbEndpoint": {
+          "default": "Existing Document DB Endpoint"
+        },
+        "ExistingDocumentDbSecurityGroup": {
+          "default": "Existing Document DB Security Group"
+        },
+        "DocumentDbInstanceClass": {
+          "default": "Document database instance size"
+        },
+        "ExistingFileSystemId": {
+          "default": "Existing File System Id"
+        },
+        "ExistingFileSystemSecurityGroup": {
+          "default": "Existing File System Security Group"
+        },
+        "ExistingRedisArn": {
+          "default": "Existing Redis ARN"
+        },
+        "ExistingRedisEndpoint": {
+          "default": "Existing Redis Endpoint"
+        },
+        "ExistingRedisSecurityGroup": {
+          "default": "Existing Redis Security Group"
+        },
+        "ExistingRedisUserGroupId": {
+          "default": "Existing Redis User Group Id"
+        },
+        "BackupSchedule": {
+          "default": "Backup schedule (UTC)"
+        },
+        "DocumentDbAdminPassword": {
+          "default": "Document DB Admin Password"
+        },
+        "ArtifactBucket": {
+          "default": "Artifact Bucket"
+        },
+        "ExistingDocumentDbAdminSecretArn": {
+          "default": "Existing Document DB Admin Secret ARN"
+        },
+        "PrivateSubnet1Cidr": {
+          "default": "First private subnet CIDR"
+        },
+        "PrivateSubnet2Cidr": {
+          "default": "Second private subnet CIDR"
+        },
+        "RecoveryImportPrincipalArn": {
+          "default": "Recovery Import Principal ARN"
+        },
+        "EnableTenantRouting": {
+          "default": "Shared tenant routing"
+        },
+        "TenantRoutingCellName": {
+          "default": "Routing group name"
+        },
+        "TenantRouterImage": {
+          "default": "Tenant Router Image"
+        },
+        "TenantRoutingArtifactVersion": {
+          "default": "Tenant Routing Artifact Version"
+        },
+        "TenantRoutingListenerPriority": {
+          "default": "Tenant Routing Listener Priority"
+        },
+        "TenantRoutingMaxServices": {
+          "default": "Maximum applications per routing group"
+        },
+        "TenantRouterMinTasks": {
+          "default": "Minimum router tasks"
+        },
+        "TenantRouterMaxTasks": {
+          "default": "Maximum router tasks"
+        },
+        "EnableCdnHostnameRouting": {
+          "default": "Preserve website hostnames from CDN"
         }
       }
     },
@@ -3705,8 +3807,242 @@
         "ArtifactBucket",
         "TenantRouterImage",
         "TenantRoutingArtifactVersion",
-        "TenantRoutingListenerPriority"
-      ]
+        "TenantRoutingListenerPriority",
+        "RecoveryImportPrincipalArn"
+      ],
+      "ParameterVisibility": {
+        "ExistingListenerArn": [
+          {
+            "LoadBalancerMode": [
+              "Existing"
+            ]
+          }
+        ],
+        "ExistingLoadBalancerSecurityGroup": [
+          {
+            "LoadBalancerMode": [
+              "Existing"
+            ]
+          }
+        ],
+        "CertificateArn": [
+          {
+            "LoadBalancerMode": [
+              "Create"
+            ]
+          }
+        ],
+        "WebsiteCertificateArn": [
+          {
+            "LoadBalancerMode": [
+              "Create"
+            ]
+          }
+        ],
+        "PrivateSubnets": [
+          {
+            "PrivateNetworkMode": [
+              "Existing"
+            ]
+          }
+        ],
+        "PrivateSubnet1Cidr": [
+          {
+            "PrivateNetworkMode": [
+              "Create"
+            ]
+          }
+        ],
+        "PrivateSubnet2Cidr": [
+          {
+            "PrivateNetworkMode": [
+              "Create"
+            ]
+          }
+        ],
+        "PrivateSubnet1AvailabilityZone": [
+          {
+            "PrivateNetworkMode": [
+              "Create"
+            ]
+          }
+        ],
+        "PrivateSubnet2AvailabilityZone": [
+          {
+            "PrivateNetworkMode": [
+              "Create"
+            ]
+          }
+        ],
+        "NatGatewayMode": [
+          {
+            "PrivateNetworkMode": [
+              "Create"
+            ]
+          }
+        ],
+        "DatabaseMinCapacity": [
+          {
+            "DatabaseMode": [
+              "Create"
+            ]
+          }
+        ],
+        "DatabaseMaxCapacity": [
+          {
+            "DatabaseMode": [
+              "Create"
+            ]
+          }
+        ],
+        "ExistingDatabaseClusterArn": [
+          {
+            "DatabaseMode": [
+              "Existing"
+            ]
+          }
+        ],
+        "ExistingDatabaseSecretArn": [
+          {
+            "DatabaseMode": [
+              "Existing"
+            ]
+          }
+        ],
+        "ExistingDatabaseEndpoint": [
+          {
+            "DatabaseMode": [
+              "Existing"
+            ]
+          }
+        ],
+        "ExistingDatabaseSecurityGroup": [
+          {
+            "DatabaseMode": [
+              "Existing"
+            ]
+          }
+        ],
+        "DocumentDbInstanceClass": [
+          {
+            "DocumentDbMode": [
+              "Create"
+            ]
+          }
+        ],
+        "ExistingDocumentDbArn": [
+          {
+            "DocumentDbMode": [
+              "Existing"
+            ]
+          }
+        ],
+        "ExistingDocumentDbEndpoint": [
+          {
+            "DocumentDbMode": [
+              "Existing"
+            ]
+          }
+        ],
+        "ExistingDocumentDbSecurityGroup": [
+          {
+            "DocumentDbMode": [
+              "Existing"
+            ]
+          }
+        ],
+        "ExistingDocumentDbAdminSecretArn": [
+          {
+            "DocumentDbMode": [
+              "Existing"
+            ]
+          }
+        ],
+        "ExistingRedisArn": [
+          {
+            "RedisMode": [
+              "Existing"
+            ]
+          }
+        ],
+        "ExistingRedisEndpoint": [
+          {
+            "RedisMode": [
+              "Existing"
+            ]
+          }
+        ],
+        "ExistingRedisSecurityGroup": [
+          {
+            "RedisMode": [
+              "Existing"
+            ]
+          }
+        ],
+        "ExistingRedisUserGroupId": [
+          {
+            "RedisMode": [
+              "Existing"
+            ]
+          }
+        ],
+        "ExistingFileSystemId": [
+          {
+            "FileSystemMode": [
+              "Existing"
+            ]
+          }
+        ],
+        "ExistingFileSystemSecurityGroup": [
+          {
+            "FileSystemMode": [
+              "Existing"
+            ]
+          }
+        ],
+        "BackupRetentionDays": [
+          {
+            "EnableBackups": [
+              "true"
+            ]
+          }
+        ],
+        "BackupSchedule": [
+          {
+            "EnableBackups": [
+              "true"
+            ]
+          }
+        ],
+        "TenantRoutingMaxServices": [
+          {
+            "EnableTenantRouting": [
+              "true"
+            ]
+          }
+        ],
+        "TenantRouterMinTasks": [
+          {
+            "EnableTenantRouting": [
+              "true"
+            ]
+          }
+        ],
+        "TenantRouterMaxTasks": [
+          {
+            "EnableTenantRouting": [
+              "true"
+            ]
+          }
+        ],
+        "EnableCdnHostnameRouting": [
+          {
+            "EnableTenantRouting": [
+              "true"
+            ]
+          }
+        ]
+      }
     }
   }
 }
