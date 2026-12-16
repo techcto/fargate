@@ -306,6 +306,16 @@
       "Default": "",
       "AllowedPattern": "^$|^arn:aws(?:-[a-z]+)?:acm:[a-z0-9-]+:[0-9]{12}:certificate/[a-zA-Z0-9-]+$",
       "Description": "Optional additional issued certificate for public website addresses on an AppHub-owned HTTPS listener. Reuses a certificate; never requests one."
+    },
+    "DatabaseEngineVersion": {
+      "Type": "String",
+      "Default": "",
+      "AllowedValues": [
+        "",
+        "8.0.mysql_aurora.3.10.3",
+        "8.4.mysql_aurora.8.4.12"
+      ],
+      "Description": "Choose a supported Aurora MySQL release for a new SQL cluster. Empty preserves AWS default/existing engine behavior; match the source database major version when migrating."
     }
   },
   "Resources": {
@@ -518,6 +528,17 @@
           "MaxCapacity": {
             "Ref": "DatabaseMaxCapacity"
           }
+        },
+        "EngineVersion": {
+          "Fn::If": [
+            "HasDatabaseEngineVersion",
+            {
+              "Ref": "DatabaseEngineVersion"
+            },
+            {
+              "Ref": "AWS::NoValue"
+            }
+          ]
         }
       }
     },
@@ -2728,6 +2749,18 @@
           "Condition": "HasWebsiteCertificate"
         }
       ]
+    },
+    "HasDatabaseEngineVersion": {
+      "Fn::Not": [
+        {
+          "Fn::Equals": [
+            {
+              "Ref": "DatabaseEngineVersion"
+            },
+            ""
+          ]
+        }
+      ]
     }
   },
   "Rules": {
@@ -3565,6 +3598,7 @@
           },
           "Parameters": [
             "DatabaseMode",
+            "DatabaseEngineVersion",
             "DatabaseMinCapacity",
             "DatabaseMaxCapacity",
             "ExistingDatabaseClusterArn",
@@ -3799,6 +3833,9 @@
         },
         "EnableCdnHostnameRouting": {
           "default": "Preserve website hostnames from CDN"
+        },
+        "DatabaseEngineVersion": {
+          "default": "Aurora MySQL version"
         }
       }
     },
@@ -4039,6 +4076,13 @@
           {
             "EnableTenantRouting": [
               "true"
+            ]
+          }
+        ],
+        "DatabaseEngineVersion": [
+          {
+            "DatabaseMode": [
+              "Create"
             ]
           }
         ]

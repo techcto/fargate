@@ -58,3 +58,12 @@ test('application recovery store is private, versioned and deleted through its o
  assert.match(t.Resources.ApplicationBackupCleanup.Properties.Code.ZipFile,/Prefix="applications\/"/);
  assert.match(t.Resources.ApplicationBackupCleanup.Properties.Code.ZipFile,/Stack identity mismatch/);
 });
+
+test('new SQL installations can match MySQL 8.4 without upgrading existing clusters implicitly',()=>{
+ const t=JSON.parse(readFileSync(new URL('../devops/cloudformation/apphub.yaml',import.meta.url),'utf8'));
+ assert.equal(t.Parameters.DatabaseEngineVersion.Default,'');
+ assert.ok(t.Parameters.DatabaseEngineVersion.AllowedValues.includes('8.4.mysql_aurora.8.4.12'));
+ assert.deepEqual(t.Resources.Database.Properties.EngineVersion,{'Fn::If':['HasDatabaseEngineVersion',{'Ref':'DatabaseEngineVersion'},{'Ref':'AWS::NoValue'}]});
+ assert.equal(t.Resources.Database.Properties.EnableHttpEndpoint,true);
+ assert.equal(t.Resources.DatabaseWriter.Properties.PubliclyAccessible,false);
+});
