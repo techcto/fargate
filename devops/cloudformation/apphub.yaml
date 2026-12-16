@@ -3676,8 +3676,37 @@
         },
         "NatGatewayMode": {
           "default": "Outbound availability"
+        },
+        "VpcId": {
+          "default": "VPC"
+        },
+        "PublicSubnets": {
+          "default": "Public subnets"
+        },
+        "PrivateSubnets": {
+          "default": "Private subnets"
+        },
+        "CertificateArn": {
+          "default": "HTTPS certificate"
+        },
+        "WebsiteCertificateArn": {
+          "default": "Additional website certificate"
+        },
+        "PrivateSubnet1AvailabilityZone": {
+          "default": "First availability zone"
+        },
+        "PrivateSubnet2AvailabilityZone": {
+          "default": "Second availability zone"
         }
       }
+    },
+    "Cloud::Interface": {
+      "HiddenParameters": [
+        "ArtifactBucket",
+        "TenantRouterImage",
+        "TenantRoutingArtifactVersion",
+        "TenantRoutingListenerPriority"
+      ]
     }
   }
 }

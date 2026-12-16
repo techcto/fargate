@@ -8,6 +8,20 @@ version:
   resource_params: |
     engine: fargate
     build:
+      - ParameterKey: VpcId
+        ParameterValue: '${Picker.AWSVPCID}'
+      - ParameterKey: PublicSubnets
+        ParameterValue: '${Picker.AWSSubnetID}'
+      - ParameterKey: PrivateSubnets
+        ParameterValue: '${Picker.AWSSubnetID}'
+      - ParameterKey: CertificateArn
+        ParameterValue: '${Picker.AWSAcmCertificateArn}'
+      - ParameterKey: WebsiteCertificateArn
+        ParameterValue: '${Picker.AWSAcmCertificateArn}'
+      - ParameterKey: PrivateSubnet1AvailabilityZone
+        ParameterValue: '${Picker.AWSAvailabilityZone}'
+      - ParameterKey: PrivateSubnet2AvailabilityZone
+        ParameterValue: '${Picker.AWSAvailabilityZone}'
       - ParameterKey: TenantRoutingArtifactVersion
         ParameterValue: '${Git.Version}'
       - ParameterKey: DocumentDbAdminPassword
