@@ -19,3 +19,10 @@ class ReleaseTest(unittest.TestCase):
     def test_mutable_images_and_invalid_versions_are_rejected(self):
         with self.assertRaises(ValueError): release.render('0.1.17', 'registry/router:latest')
         with self.assertRaises(ValueError): release.render('../unsafe', 'registry/router@sha256:' + 'a' * 64)
+
+    def test_cloud_router_uses_verified_delivery_with_standalone_fallback(self):
+        template = release.render('0.1.23', '123456789012.dkr.ecr.us-east-1.amazonaws.com/apphub@sha256:' + 'a' * 64)
+        self.assertEqual(template['Parameters']['CloudImageRouter']['Default'], '')
+        self.assertEqual(template['Resources']['TenantRouting']['Properties']['Parameters']['RouterImage'],
+                         {'Fn::If': ['HasCloudImageRouter', {'Ref': 'CloudImageRouter'}, {'Ref': 'TenantRouterImage'}]})
+        self.assertIn('CloudImageRouter', template['Metadata']['Cloud::Interface']['HiddenParameters'])

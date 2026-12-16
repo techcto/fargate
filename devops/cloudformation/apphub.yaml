@@ -316,6 +316,12 @@
         "8.4.mysql_aurora.8.4.12"
       ],
       "Description": "Choose a supported Aurora MySQL release for a new SQL cluster. Empty preserves AWS default/existing engine behavior; match the source database major version when migrating."
+    },
+    "CloudImageRouter": {
+      "Type": "String",
+      "Default": "",
+      "AllowedPattern": "^$|^.+@sha256:[a-f0-9]{64}$",
+      "Description": "Verified router image delivered by the Cloud product subscription. Empty preserves standalone image selection."
     }
   },
   "Resources": {
@@ -2044,7 +2050,15 @@
             "Ref": "TenantRoutingCellName"
           },
           "RouterImage": {
-            "Ref": "TenantRouterImage"
+            "Fn::If": [
+              "HasCloudImageRouter",
+              {
+                "Ref": "CloudImageRouter"
+              },
+              {
+                "Ref": "TenantRouterImage"
+              }
+            ]
           },
           "ListenerPriority": {
             "Ref": "TenantRoutingListenerPriority"
@@ -2756,6 +2770,18 @@
           "Fn::Equals": [
             {
               "Ref": "DatabaseEngineVersion"
+            },
+            ""
+          ]
+        }
+      ]
+    },
+    "HasCloudImageRouter": {
+      "Fn::Not": [
+        {
+          "Fn::Equals": [
+            {
+              "Ref": "CloudImageRouter"
             },
             ""
           ]
@@ -3487,13 +3513,29 @@
                 ]
               },
               {
-                "Fn::Not": [
+                "Fn::Or": [
                   {
-                    "Fn::Equals": [
+                    "Fn::Not": [
                       {
-                        "Ref": "TenantRouterImage"
-                      },
-                      ""
+                        "Fn::Equals": [
+                          {
+                            "Ref": "TenantRouterImage"
+                          },
+                          ""
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "Fn::Not": [
+                      {
+                        "Fn::Equals": [
+                          {
+                            "Ref": "CloudImageRouter"
+                          },
+                          ""
+                        ]
+                      }
                     ]
                   }
                 ]
@@ -3676,7 +3718,8 @@
             "TenantRoutingMaxServices",
             "TenantRouterMinTasks",
             "TenantRouterMaxTasks",
-            "EnableCdnHostnameRouting"
+            "EnableCdnHostnameRouting",
+            "CloudImageRouter"
           ]
         }
       ],
@@ -3845,7 +3888,8 @@
         "TenantRouterImage",
         "TenantRoutingArtifactVersion",
         "TenantRoutingListenerPriority",
-        "RecoveryImportPrincipalArn"
+        "RecoveryImportPrincipalArn",
+        "CloudImageRouter"
       ],
       "ParameterVisibility": {
         "ExistingListenerArn": [

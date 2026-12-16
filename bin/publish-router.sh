@@ -18,24 +18,8 @@ if ! aws ecr describe-repositories --repository-names "$name" --region "$region"
   if ! grep -q 'RepositoryNotFoundException' "$workdir/error"; then cat "$workdir/error" >&2; exit 1; fi
   aws ecr create-repository --repository-name "$name" --region "$region" --image-tag-mutability IMMUTABLE --image-scanning-configuration scanOnPush=true >/dev/null
 fi
-if [[ -n "${DIRECT_PULL_ACCOUNT_ID:-}" ]]; then
-  [[ "$DIRECT_PULL_ACCOUNT_ID" =~ ^[0-9]{12}$ ]] || { echo 'Use a 12-digit pull account.' >&2; exit 1; }
-  if ! aws ecr get-repository-policy --repository-name "$name" --region "$region" --query policyText --output text >"$workdir/policy.json" 2>"$workdir/error"; then
-    if ! grep -q 'RepositoryPolicyNotFoundException' "$workdir/error"; then cat "$workdir/error" >&2; exit 1; fi
-    printf '{"Version":"2012-10-17","Statement":[]}\n' >"$workdir/policy.json"
-  fi
-  python3 - "$workdir/policy.json" "$workdir/shared-policy.json" "$DIRECT_PULL_ACCOUNT_ID" <<'PY'
-import json, sys
-p = json.load(open(sys.argv[1]))
-statements = p.get('Statement', [])
-if isinstance(statements, dict): statements = [statements]
-p['Statement'] = [s for s in statements if s.get('Sid') != 'DirectCrossAccountPull'] + [{
-    'Sid': 'DirectCrossAccountPull', 'Effect': 'Allow', 'Principal': {'AWS': 'arn:aws:iam::' + sys.argv[3] + ':root'},
-    'Action': ['ecr:BatchGetImage', 'ecr:GetDownloadUrlForLayer', 'ecr:BatchCheckLayerAvailability']}]
-with open(sys.argv[2], 'w') as f: json.dump(p, f)
-PY
-  aws ecr set-repository-policy --repository-name "$name" --region "$region" --policy-text "file://$workdir/shared-policy.json" >/dev/null
-fi
+# Customer pull grants belong to Cloud subscription entitlements. Publishing
+# must not replace a repository policy with a single customer account.
 aws ecr get-login-password --region "$region" | docker login --username AWS --password-stdin "$registry"
 tag="router-${version}"
 docker build --platform linux/amd64 -t "${repository}:${tag}" runtime/router

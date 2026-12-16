@@ -56,7 +56,6 @@ jobs:
         env:
           INPUT_VERSION: ${{ inputs.release_version }}
           FARGATE_ROUTER_REPOSITORY: ${{ vars.FARGATE_ROUTER_REPOSITORY }}
-          DIRECT_PULL_ACCOUNT_ID: ${{ vars.DIRECT_PULL_ACCOUNT_ID }}
         run: |
           version="${INPUT_VERSION:-${GITHUB_REF_NAME#v}}"
           bash bin/publish-router.sh "$version"

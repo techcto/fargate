@@ -7,6 +7,12 @@ version:
   resource_url: 'https://fargate-aws.s3.amazonaws.com/cloudformation/fargate/${Git.Version}/apphub.yaml'
   resource_params: |
     engine: fargate
+    distribution:
+      cloud:
+        images:
+          router:
+            source: '951157235292.dkr.ecr.us-east-1.amazonaws.com/solodev/fargate-apphub-router:router-${Git.Version}'
+            parameter: CloudImageRouter
     build:
       # New installs use the latest verified Aurora release. Intentionally not
       # UpdateOnUpgrade: existing clusters retain their selected engine version.
