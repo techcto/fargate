@@ -88,3 +88,8 @@ test('existing MySQL uses only the tenant allocator and never creates a server',
  assert.ok(!r.MySQLDatabase&&!r.Database&&!r.DatabaseWriter);
  assert.ok(r.TenantDatabaseIngress&&r.TenantDatabaseProvider);
 });
+
+test('private SQL allocator includes the complete VPC interface permission set',()=>{
+ const policy=template.Resources.TenantDatabaseRole.Properties.Policies[0].PolicyDocument.Statement.at(-1)['Fn::If'][1];
+ for(const action of ['ec2:CreateNetworkInterface','ec2:DescribeNetworkInterfaces','ec2:DescribeSubnets','ec2:DeleteNetworkInterface','ec2:AssignPrivateIpAddresses','ec2:UnassignPrivateIpAddresses'])assert.ok(policy.Action.includes(action));
+});
