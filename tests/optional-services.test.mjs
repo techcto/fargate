@@ -73,3 +73,18 @@ test('website TLS reuses one issued certificate on the AppHub-owned listener and
  assert.equal(Object.values(resources).some(r=>r.Type==='AWS::CertificateManager::Certificate'),false);
  assert.equal('WebsiteCertificate' in selected({LoadBalancerMode:'Existing',WebsiteCertificateArn:'website'}),false);
 });
+
+test('shared MySQL creates one small RDS instance and no Aurora writer',()=>{
+ const r=selected({DatabaseMode:'Create',DatabaseEngine:'MySQL'});
+ assert.equal(r.MySQLDatabase.Type,'AWS::RDS::DBInstance');
+ assert.equal(r.MySQLDatabase.Properties.PubliclyAccessible,false);
+ assert.equal(r.MySQLDatabase.Properties.DeletionProtection,true);
+ assert.equal(r.MySQLDatabase.DeletionPolicy,'Snapshot');
+ assert.ok(r.TenantDatabaseProvider&&r.TenantDatabaseNetwork&&r.TenantDatabaseIngress);
+ assert.ok(!r.Database&&!r.DatabaseWriter);
+});
+test('existing MySQL uses only the tenant allocator and never creates a server',()=>{
+ const r=selected({DatabaseMode:'Existing',DatabaseEngine:'MySQL',ExistingMySQLInstanceArn:'instance',ExistingDatabaseSecretArn:'secret',ExistingDatabaseEndpoint:'private',ExistingDatabaseSecurityGroup:'sg-existing'});
+ assert.ok(!r.MySQLDatabase&&!r.Database&&!r.DatabaseWriter);
+ assert.ok(r.TenantDatabaseIngress&&r.TenantDatabaseProvider);
+});

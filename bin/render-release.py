@@ -14,6 +14,7 @@ def render(version, image):
     root = Path(__file__).resolve().parents[1]
     template = json.loads((root / "devops/cloudformation/apphub.yaml").read_text())
     template["Resources"]["TenantServicesProvider"]["Properties"]["Code"]["S3Key"] = f"cloudformation/fargate/{version}/tenant-services.zip"
+    template["Resources"]["TenantDatabaseProvider"]["Properties"]["Code"]["Fn::If"][1]["S3Key"] = f"cloudformation/fargate/{version}/tenant-database.zip"
     template["Parameters"]["TenantRoutingArtifactVersion"]["Default"] = version
     template["Parameters"]["TenantRouterImage"]["Default"] = image
     return template

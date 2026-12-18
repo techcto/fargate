@@ -154,3 +154,15 @@ launch. Task lifecycle logging is core management infrastructure, so compute-onl
 installations retain it for usage visibility. Private task subnets need outbound
 connectivity; public subnets with an internet gateway alone do not provide this
 for tasks without public IP addresses.
+
+### Shared SQL engine
+
+Choose `DatabaseMode=Create` and `DatabaseEngine=MySQL` for a small shared RDS
+MySQL 8.4 instance (default `db.t4g.micro`, 20 GB gp3). Choose `Aurora` for
+Aurora Serverless; existing installations retain that default. Both choices
+allocate a database and user scoped to each immutable application stack.
+MySQL allocation uses certificate-verified TLS on private subnets.
+
+MySQL has deletion protection, seven-day automated backups and a final snapshot
+on removal/replacement. Removing protection or switching engines requires a
+reviewed data migration; changing the selector does not migrate tenant data.

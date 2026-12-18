@@ -1,4 +1,4 @@
-"""CloudFormation-only tenant database allocation on the host's Aurora MySQL.
+"""CloudFormation-only tenant database allocation on the host's shared MySQL or Aurora service.
 
 Credentials never appear in the custom-resource response or logs. Database and
 user identities derive from the application stack, not caller-supplied SQL.
@@ -62,19 +62,49 @@ def provision(event, secrets, data, environment):
     return physical_id, {'DatabaseName': database, 'DatabaseUser': username, 'TenantSecretArn': secret_arn}
 
 
+class MySQLStatements:
+    """TLS-verified private SQL transport; no credentials leave the provider."""
+    def __init__(self, secrets, environment):
+        self.secrets, self.environment, self.connection = secrets, environment, None
+
+    def execute_statement(self, *, resourceArn, secretArn, sql):
+        if resourceArn != self.environment['CLUSTER_ARN'] or secretArn != self.environment['ADMIN_SECRET_ARN']:
+            raise ValueError('Database transport identity mismatch')
+        if self.connection is None:
+            import pymysql
+            values = json.loads(self.secrets.get_secret_value(SecretId=secretArn)['SecretString'])
+            self.connection = pymysql.connect(
+                host=self.environment['DATABASE_HOST'], user=values['username'], password=values['password'],
+                port=3306, connect_timeout=10, read_timeout=20, write_timeout=20, autocommit=True,
+                ssl_ca=os.path.join(os.path.dirname(__file__), 'global-bundle.pem'),
+                ssl_verify_cert=True, ssl_verify_identity=True)
+        with self.connection.cursor() as cursor:
+            cursor.execute(sql)
+
+    def close(self):
+        if self.connection is not None:
+            self.connection.close()
+
+
 def handler(event, context):
     physical_id = event.get('PhysicalResourceId', context.log_stream_name)
     result = {}
     status = 'FAILED'
+    transport = None
     try:
-        physical_id, result = provision(event, boto3.client('secretsmanager'), boto3.client('rds-data'), os.environ)
+        secrets = boto3.client('secretsmanager')
+        transport = MySQLStatements(secrets, os.environ) if os.environ.get('DATABASE_ENGINE') == 'MySQL' else boto3.client('rds-data')
+        physical_id, result = provision(event, secrets, transport, os.environ)
         status = 'SUCCESS'
     except Exception:
         # SQL service errors can contain credentials. Do not return or log them.
         pass
+    finally:
+        if isinstance(transport, MySQLStatements):
+            transport.close()
     response = {
         'Status': status,
-        'Reason': 'Tenant database allocation completed' if status == 'SUCCESS' else 'Tenant database allocation failed; verify platform ownership, credentials and Data API availability',
+        'Reason': 'Tenant database allocation completed' if status == 'SUCCESS' else 'Tenant database allocation failed; verify platform ownership, credentials and database availability',
         'PhysicalResourceId': physical_id,
         'StackId': event['StackId'], 'RequestId': event['RequestId'],
         'LogicalResourceId': event['LogicalResourceId'], 'NoEcho': True, 'Data': result,

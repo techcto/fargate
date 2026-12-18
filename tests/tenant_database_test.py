@@ -65,9 +65,32 @@ class TenantDatabaseTest(unittest.TestCase):
         with self.assertRaises(ValueError): self.run_provider()
         self.data.execute_statement.assert_not_called()
 
+    def test_mysql_transport_verifies_tls_and_reuses_one_connection(self):
+        from unittest.mock import patch
+        connection = Mock()
+        connection.cursor.return_value.__enter__ = Mock(return_value=Mock())
+        connection.cursor.return_value.__exit__ = Mock(return_value=False)
+        connect = Mock(return_value=connection)
+        self.secrets.get_secret_value.return_value = {'SecretString': json.dumps({'username': 'admin', 'password': 'private'})}
+        env = dict(self.environment, DATABASE_HOST='private.rds.amazonaws.com')
+        transport = provider.MySQLStatements(self.secrets, env)
+        with patch.dict(sys.modules, {'pymysql': types.SimpleNamespace(connect=connect)}):
+            for _ in range(2): transport.execute_statement(resourceArn='cluster', secretArn='admin-secret', sql='SELECT 1')
+        connect.assert_called_once()
+        self.assertTrue(connect.call_args.kwargs['ssl_verify_cert'])
+        self.assertTrue(connect.call_args.kwargs['ssl_verify_identity'])
+        transport.close()
+        connection.close.assert_called_once()
+
+    def test_mysql_transport_rejects_foreign_database_before_connecting(self):
+        transport = provider.MySQLStatements(self.secrets, self.environment)
+        with self.assertRaises(ValueError):
+            transport.execute_statement(resourceArn='foreign', secretArn='admin-secret', sql='SELECT 1')
+        self.secrets.get_secret_value.assert_not_called()
+
     def test_inline_release_provider_matches_the_authoritative_source(self):
         template = json.loads((root / 'devops/cloudformation/apphub.yaml').read_text())
-        self.assertEqual(template['Resources']['TenantDatabaseProvider']['Properties']['Code']['ZipFile'],
+        self.assertEqual(template['Resources']['TenantDatabaseProvider']['Properties']['Code']['Fn::If'][2]['ZipFile'],
                          (root / 'functions/tenant-database/index.py').read_text())
 
 

@@ -322,6 +322,41 @@
       "Default": "",
       "AllowedPattern": "^$|^.+@sha256:[a-f0-9]{64}$",
       "Description": "Verified router image delivered by the Cloud product subscription. Empty preserves standalone image selection."
+    },
+    "DatabaseEngine": {
+      "Type": "String",
+      "Default": "Aurora",
+      "AllowedValues": [
+        "MySQL",
+        "Aurora"
+      ],
+      "Description": "Shared SQL service: economical single-instance RDS MySQL, or Aurora Serverless. Applications receive isolated databases and users."
+    },
+    "MySQLInstanceClass": {
+      "Type": "String",
+      "Default": "db.t4g.micro",
+      "AllowedValues": [
+        "db.t4g.micro",
+        "db.t4g.small",
+        "db.t4g.medium",
+        "db.t4g.large"
+      ]
+    },
+    "MySQLAllocatedStorage": {
+      "Type": "Number",
+      "Default": 20,
+      "MinValue": 20,
+      "MaxValue": 1000
+    },
+    "MySQLMaxAllocatedStorage": {
+      "Type": "Number",
+      "Default": 100,
+      "MinValue": 20,
+      "MaxValue": 1000
+    },
+    "ExistingMySQLInstanceArn": {
+      "Type": "String",
+      "Default": ""
     }
   },
   "Resources": {
@@ -507,7 +542,7 @@
     },
     "Database": {
       "Type": "AWS::RDS::DBCluster",
-      "Condition": "CreateDatabase",
+      "Condition": "CreateAurora",
       "DeletionPolicy": "Delete",
       "UpdateReplacePolicy": "Delete",
       "Properties": {
@@ -550,7 +585,7 @@
     },
     "DatabaseWriter": {
       "Type": "AWS::RDS::DBInstance",
-      "Condition": "CreateDatabase",
+      "Condition": "CreateAurora",
       "Properties": {
         "DBClusterIdentifier": {
           "Ref": "Database"
@@ -585,24 +620,51 @@
               "Version": "2012-10-17",
               "Statement": [
                 {
-                  "Effect": "Allow",
-                  "Action": [
-                    "rds-data:ExecuteStatement"
-                  ],
-                  "Resource": {
-                    "Fn::If": [
-                      "CreateDatabase",
-                      {
-                        "Fn::GetAtt": [
-                          "Database",
-                          "DBClusterArn"
+                  "Fn::If": [
+                    "IsMySQL",
+                    {
+                      "Ref": "AWS::NoValue"
+                    },
+                    {
+                      "Effect": "Allow",
+                      "Action": [
+                        "rds-data:ExecuteStatement"
+                      ],
+                      "Resource": {
+                        "Fn::If": [
+                          "CreateDatabase",
+                          {
+                            "Fn::If": [
+                              "CreateMySQL",
+                              {
+                                "Fn::GetAtt": [
+                                  "MySQLDatabase",
+                                  "DBInstanceArn"
+                                ]
+                              },
+                              {
+                                "Fn::GetAtt": [
+                                  "Database",
+                                  "DBClusterArn"
+                                ]
+                              }
+                            ]
+                          },
+                          {
+                            "Fn::If": [
+                              "IsMySQL",
+                              {
+                                "Ref": "ExistingMySQLInstanceArn"
+                              },
+                              {
+                                "Ref": "ExistingDatabaseClusterArn"
+                              }
+                            ]
+                          }
                         ]
-                      },
-                      {
-                        "Ref": "ExistingDatabaseClusterArn"
                       }
-                    ]
-                  }
+                    }
+                  ]
                 },
                 {
                   "Effect": "Allow",
@@ -613,9 +675,20 @@
                     "Fn::If": [
                       "CreateDatabase",
                       {
-                        "Fn::GetAtt": [
-                          "Database",
-                          "MasterUserSecret.SecretArn"
+                        "Fn::If": [
+                          "CreateMySQL",
+                          {
+                            "Fn::GetAtt": [
+                              "MySQLDatabase",
+                              "MasterUserSecret.SecretArn"
+                            ]
+                          },
+                          {
+                            "Fn::GetAtt": [
+                              "Database",
+                              "MasterUserSecret.SecretArn"
+                            ]
+                          }
                         ]
                       },
                       {
@@ -647,6 +720,25 @@
                       "Arn"
                     ]
                   }
+                },
+                {
+                  "Fn::If": [
+                    "IsMySQL",
+                    {
+                      "Effect": "Allow",
+                      "Action": [
+                        "ec2:CreateNetworkInterface",
+                        "ec2:DescribeNetworkInterfaces",
+                        "ec2:DeleteNetworkInterface",
+                        "ec2:AssignPrivateIpAddresses",
+                        "ec2:UnassignPrivateIpAddresses"
+                      ],
+                      "Resource": "*"
+                    },
+                    {
+                      "Ref": "AWS::NoValue"
+                    }
+                  ]
                 }
               ]
             }
@@ -690,13 +782,32 @@
               "Fn::If": [
                 "CreateDatabase",
                 {
-                  "Fn::GetAtt": [
-                    "Database",
-                    "DBClusterArn"
+                  "Fn::If": [
+                    "CreateMySQL",
+                    {
+                      "Fn::GetAtt": [
+                        "MySQLDatabase",
+                        "DBInstanceArn"
+                      ]
+                    },
+                    {
+                      "Fn::GetAtt": [
+                        "Database",
+                        "DBClusterArn"
+                      ]
+                    }
                   ]
                 },
                 {
-                  "Ref": "ExistingDatabaseClusterArn"
+                  "Fn::If": [
+                    "IsMySQL",
+                    {
+                      "Ref": "ExistingMySQLInstanceArn"
+                    },
+                    {
+                      "Ref": "ExistingDatabaseClusterArn"
+                    }
+                  ]
                 }
               ]
             },
@@ -704,9 +815,20 @@
               "Fn::If": [
                 "CreateDatabase",
                 {
-                  "Fn::GetAtt": [
-                    "Database",
-                    "MasterUserSecret.SecretArn"
+                  "Fn::If": [
+                    "CreateMySQL",
+                    {
+                      "Fn::GetAtt": [
+                        "MySQLDatabase",
+                        "MasterUserSecret.SecretArn"
+                      ]
+                    },
+                    {
+                      "Fn::GetAtt": [
+                        "Database",
+                        "MasterUserSecret.SecretArn"
+                      ]
+                    }
                   ]
                 },
                 {
@@ -716,11 +838,81 @@
             },
             "PLATFORM_STACK_ID": {
               "Ref": "AWS::StackId"
+            },
+            "DATABASE_ENGINE": {
+              "Ref": "DatabaseEngine"
+            },
+            "DATABASE_HOST": {
+              "Fn::If": [
+                "CreateDatabase",
+                {
+                  "Fn::If": [
+                    "CreateMySQL",
+                    {
+                      "Fn::GetAtt": [
+                        "MySQLDatabase",
+                        "Endpoint.Address"
+                      ]
+                    },
+                    {
+                      "Fn::GetAtt": [
+                        "Database",
+                        "Endpoint.Address"
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "Ref": "ExistingDatabaseEndpoint"
+                }
+              ]
             }
           }
         },
         "Code": {
-          "ZipFile": "\"\"\"CloudFormation-only tenant database allocation on the host's Aurora MySQL.\n\nCredentials never appear in the custom-resource response or logs. Database and\nuser identities derive from the application stack, not caller-supplied SQL.\n\"\"\"\nimport hashlib\nimport json\nimport os\nimport re\nimport urllib.request\n\nimport boto3\n\n\ndef identities(stack_id):\n    digest = hashlib.sha256(stack_id.encode()).hexdigest()\n    return 'd' + digest[:32], 'u' + digest[:24]\n\n\ndef provision(event, secrets, data, environment):\n    stack = event['StackId']\n    if not stack.startswith('arn:aws:cloudformation:'):\n        raise ValueError('Invalid application stack identity')\n    database, username = identities(stack)\n    physical_id = environment['CLUSTER_ARN'] + '/' + database\n    props = event['ResourceProperties']\n    secret_arn = props['TenantSecretArn']\n    # The execution role scopes access to this platform's tenant secret prefix.\n    secret = secrets.describe_secret(SecretId=secret_arn)\n    tags = {tag['Key']: tag['Value'] for tag in secret.get('Tags', [])}\n    if tags.get('PlatformStackId') != environment['PLATFORM_STACK_ID'] or tags.get('ApplicationStackId') != stack:\n        raise ValueError('Tenant secret does not belong to this application and platform')\n    if event['RequestType'] == 'Update':\n        old = event.get('OldResourceProperties', {})\n        if old.get('TenantSecretArn') != secret_arn:\n            raise ValueError('Changing a database allocation secret requires an explicit migration')\n    if event.get('PhysicalResourceId', physical_id) != physical_id:\n        raise ValueError('Database allocation identity mismatch')\n    if event['RequestType'] == 'Delete':\n        # The provider cannot drop tenant data. Removal/retention is a separate\n        # reviewed data lifecycle; rollback must never destroy an existing DB.\n        return physical_id, {'DatabaseName': database, 'DatabaseUser': username, 'Retained': True}\n    if event['RequestType'] not in ('Create', 'Update'):\n        raise ValueError('Unsupported CloudFormation request')\n    values = json.loads(secrets.get_secret_value(SecretId=secret_arn)['SecretString'])\n    password = values['db_password']\n    if not isinstance(password, str) or not re.fullmatch(r'[A-Za-z0-9]{32,64}', password):\n        raise ValueError('Tenant database password must be generated alphanumeric credentials')\n    args = {'resourceArn': environment['CLUSTER_ARN'], 'secretArn': environment['ADMIN_SECRET_ARN']}\n    # Identifiers are hex-only; passwords are validated alphanumeric. The SQL\n    # grammar never includes hostnames, names, or statements supplied by callers.\n    statements = [\n        f'CREATE DATABASE IF NOT EXISTS `{database}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci',\n        f\"CREATE USER IF NOT EXISTS '{username}'@'%' IDENTIFIED BY '{password}'\",\n        f\"ALTER USER '{username}'@'%' IDENTIFIED BY '{password}'\",\n        f\"GRANT ALL PRIVILEGES ON `{database}`.* TO '{username}'@'%'\",\n    ]\n    for statement in statements:\n        data.execute_statement(**args, sql=statement)\n    values.update(db_user=username, db_database=database)\n    secrets.put_secret_value(SecretId=secret_arn, SecretString=json.dumps(values), ClientRequestToken=event['RequestId'])\n    return physical_id, {'DatabaseName': database, 'DatabaseUser': username, 'TenantSecretArn': secret_arn}\n\n\ndef handler(event, context):\n    physical_id = event.get('PhysicalResourceId', context.log_stream_name)\n    result = {}\n    status = 'FAILED'\n    try:\n        physical_id, result = provision(event, boto3.client('secretsmanager'), boto3.client('rds-data'), os.environ)\n        status = 'SUCCESS'\n    except Exception:\n        # SQL service errors can contain credentials. Do not return or log them.\n        pass\n    response = {\n        'Status': status,\n        'Reason': 'Tenant database allocation completed' if status == 'SUCCESS' else 'Tenant database allocation failed; verify platform ownership, credentials and Data API availability',\n        'PhysicalResourceId': physical_id,\n        'StackId': event['StackId'], 'RequestId': event['RequestId'],\n        'LogicalResourceId': event['LogicalResourceId'], 'NoEcho': True, 'Data': result,\n    }\n    body = json.dumps(response).encode()\n    request = urllib.request.Request(event['ResponseURL'], data=body, method='PUT', headers={'Content-Type': '', 'Content-Length': str(len(body))})\n    with urllib.request.urlopen(request, timeout=20) as connection:\n        connection.read()\n"
+          "Fn::If": [
+            "HasMySQL",
+            {
+              "S3Bucket": {
+                "Ref": "ArtifactBucket"
+              },
+              "S3Key": "cloudformation/fargate/0.1.25/tenant-database.zip"
+            },
+            {
+              "ZipFile": "\"\"\"CloudFormation-only tenant database allocation on the host's shared MySQL or Aurora service.\n\nCredentials never appear in the custom-resource response or logs. Database and\nuser identities derive from the application stack, not caller-supplied SQL.\n\"\"\"\nimport hashlib\nimport json\nimport os\nimport re\nimport urllib.request\n\nimport boto3\n\n\ndef identities(stack_id):\n    digest = hashlib.sha256(stack_id.encode()).hexdigest()\n    return 'd' + digest[:32], 'u' + digest[:24]\n\n\ndef provision(event, secrets, data, environment):\n    stack = event['StackId']\n    if not stack.startswith('arn:aws:cloudformation:'):\n        raise ValueError('Invalid application stack identity')\n    database, username = identities(stack)\n    physical_id = environment['CLUSTER_ARN'] + '/' + database\n    props = event['ResourceProperties']\n    secret_arn = props['TenantSecretArn']\n    # The execution role scopes access to this platform's tenant secret prefix.\n    secret = secrets.describe_secret(SecretId=secret_arn)\n    tags = {tag['Key']: tag['Value'] for tag in secret.get('Tags', [])}\n    if tags.get('PlatformStackId') != environment['PLATFORM_STACK_ID'] or tags.get('ApplicationStackId') != stack:\n        raise ValueError('Tenant secret does not belong to this application and platform')\n    if event['RequestType'] == 'Update':\n        old = event.get('OldResourceProperties', {})\n        if old.get('TenantSecretArn') != secret_arn:\n            raise ValueError('Changing a database allocation secret requires an explicit migration')\n    if event.get('PhysicalResourceId', physical_id) != physical_id:\n        raise ValueError('Database allocation identity mismatch')\n    if event['RequestType'] == 'Delete':\n        # The provider cannot drop tenant data. Removal/retention is a separate\n        # reviewed data lifecycle; rollback must never destroy an existing DB.\n        return physical_id, {'DatabaseName': database, 'DatabaseUser': username, 'Retained': True}\n    if event['RequestType'] not in ('Create', 'Update'):\n        raise ValueError('Unsupported CloudFormation request')\n    values = json.loads(secrets.get_secret_value(SecretId=secret_arn)['SecretString'])\n    password = values['db_password']\n    if not isinstance(password, str) or not re.fullmatch(r'[A-Za-z0-9]{32,64}', password):\n        raise ValueError('Tenant database password must be generated alphanumeric credentials')\n    args = {'resourceArn': environment['CLUSTER_ARN'], 'secretArn': environment['ADMIN_SECRET_ARN']}\n    # Identifiers are hex-only; passwords are validated alphanumeric. The SQL\n    # grammar never includes hostnames, names, or statements supplied by callers.\n    statements = [\n        f'CREATE DATABASE IF NOT EXISTS `{database}` CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci',\n        f\"CREATE USER IF NOT EXISTS '{username}'@'%' IDENTIFIED BY '{password}'\",\n        f\"ALTER USER '{username}'@'%' IDENTIFIED BY '{password}'\",\n        f\"GRANT ALL PRIVILEGES ON `{database}`.* TO '{username}'@'%'\",\n    ]\n    for statement in statements:\n        data.execute_statement(**args, sql=statement)\n    values.update(db_user=username, db_database=database)\n    secrets.put_secret_value(SecretId=secret_arn, SecretString=json.dumps(values), ClientRequestToken=event['RequestId'])\n    return physical_id, {'DatabaseName': database, 'DatabaseUser': username, 'TenantSecretArn': secret_arn}\n\n\nclass MySQLStatements:\n    \"\"\"TLS-verified private SQL transport; no credentials leave the provider.\"\"\"\n    def __init__(self, secrets, environment):\n        self.secrets, self.environment, self.connection = secrets, environment, None\n\n    def execute_statement(self, *, resourceArn, secretArn, sql):\n        if resourceArn != self.environment['CLUSTER_ARN'] or secretArn != self.environment['ADMIN_SECRET_ARN']:\n            raise ValueError('Database transport identity mismatch')\n        if self.connection is None:\n            import pymysql\n            values = json.loads(self.secrets.get_secret_value(SecretId=secretArn)['SecretString'])\n            self.connection = pymysql.connect(\n                host=self.environment['DATABASE_HOST'], user=values['username'], password=values['password'],\n                port=3306, connect_timeout=10, read_timeout=20, write_timeout=20, autocommit=True,\n                ssl_ca=os.path.join(os.path.dirname(__file__), 'global-bundle.pem'),\n                ssl_verify_cert=True, ssl_verify_identity=True)\n        with self.connection.cursor() as cursor:\n            cursor.execute(sql)\n\n    def close(self):\n        if self.connection is not None:\n            self.connection.close()\n\n\ndef handler(event, context):\n    physical_id = event.get('PhysicalResourceId', context.log_stream_name)\n    result = {}\n    status = 'FAILED'\n    transport = None\n    try:\n        secrets = boto3.client('secretsmanager')\n        transport = MySQLStatements(secrets, os.environ) if os.environ.get('DATABASE_ENGINE') == 'MySQL' else boto3.client('rds-data')\n        physical_id, result = provision(event, secrets, transport, os.environ)\n        status = 'SUCCESS'\n    except Exception:\n        # SQL service errors can contain credentials. Do not return or log them.\n        pass\n    finally:\n        if isinstance(transport, MySQLStatements):\n            transport.close()\n    response = {\n        'Status': status,\n        'Reason': 'Tenant database allocation completed' if status == 'SUCCESS' else 'Tenant database allocation failed; verify platform ownership, credentials and database availability',\n        'PhysicalResourceId': physical_id,\n        'StackId': event['StackId'], 'RequestId': event['RequestId'],\n        'LogicalResourceId': event['LogicalResourceId'], 'NoEcho': True, 'Data': result,\n    }\n    body = json.dumps(response).encode()\n    request = urllib.request.Request(event['ResponseURL'], data=body, method='PUT', headers={'Content-Type': '', 'Content-Length': str(len(body))})\n    with urllib.request.urlopen(request, timeout=20) as connection:\n        connection.read()\n"
+            }
+          ]
+        },
+        "VpcConfig": {
+          "Fn::If": [
+            "HasMySQL",
+            {
+              "SubnetIds": {
+                "Fn::If": [
+                  "CreatePrivateNetwork",
+                  [
+                    {
+                      "Ref": "PrivateSubnet1"
+                    },
+                    {
+                      "Ref": "PrivateSubnet2"
+                    }
+                  ],
+                  {
+                    "Ref": "PrivateSubnets"
+                  }
+                ]
+              },
+              "SecurityGroupIds": [
+                {
+                  "Ref": "TenantDatabaseNetwork"
+                }
+              ]
+            },
+            {
+              "Ref": "AWS::NoValue"
+            }
+          ]
         }
       }
     },
@@ -1128,13 +1320,32 @@
                   "Fn::If": [
                     "CreateDatabase",
                     {
-                      "Fn::GetAtt": [
-                        "Database",
-                        "DBClusterArn"
+                      "Fn::If": [
+                        "CreateMySQL",
+                        {
+                          "Fn::GetAtt": [
+                            "MySQLDatabase",
+                            "DBInstanceArn"
+                          ]
+                        },
+                        {
+                          "Fn::GetAtt": [
+                            "Database",
+                            "DBClusterArn"
+                          ]
+                        }
                       ]
                     },
                     {
-                      "Ref": "ExistingDatabaseClusterArn"
+                      "Fn::If": [
+                        "IsMySQL",
+                        {
+                          "Ref": "ExistingMySQLInstanceArn"
+                        },
+                        {
+                          "Ref": "ExistingDatabaseClusterArn"
+                        }
+                      ]
                     }
                   ]
                 },
@@ -2099,6 +2310,75 @@
           }
         ]
       }
+    },
+    "MySQLDatabase": {
+      "Type": "AWS::RDS::DBInstance",
+      "Condition": "CreateMySQL",
+      "DeletionPolicy": "Snapshot",
+      "UpdateReplacePolicy": "Snapshot",
+      "Properties": {
+        "Engine": "mysql",
+        "EngineVersion": "8.4",
+        "DBInstanceClass": {
+          "Ref": "MySQLInstanceClass"
+        },
+        "AllocatedStorage": {
+          "Ref": "MySQLAllocatedStorage"
+        },
+        "MaxAllocatedStorage": {
+          "Ref": "MySQLMaxAllocatedStorage"
+        },
+        "StorageType": "gp3",
+        "StorageEncrypted": true,
+        "MasterUsername": "platformadmin",
+        "ManageMasterUserPassword": true,
+        "PubliclyAccessible": false,
+        "MultiAZ": false,
+        "BackupRetentionPeriod": 7,
+        "DeletionProtection": true,
+        "AutoMinorVersionUpgrade": true,
+        "DBSubnetGroupName": {
+          "Ref": "DatabaseSubnetGroup"
+        },
+        "VPCSecurityGroups": [
+          {
+            "Ref": "DatabaseSecurityGroup"
+          }
+        ]
+      }
+    },
+    "TenantDatabaseNetwork": {
+      "Type": "AWS::EC2::SecurityGroup",
+      "Condition": "HasMySQL",
+      "Properties": {
+        "VpcId": {
+          "Ref": "VpcId"
+        },
+        "GroupDescription": "Private TLS SQL allocation from the AppHub tenant database provider"
+      }
+    },
+    "TenantDatabaseIngress": {
+      "Type": "AWS::EC2::SecurityGroupIngress",
+      "Condition": "HasMySQL",
+      "Properties": {
+        "GroupId": {
+          "Fn::If": [
+            "CreateDatabase",
+            {
+              "Ref": "DatabaseSecurityGroup"
+            },
+            {
+              "Ref": "ExistingDatabaseSecurityGroup"
+            }
+          ]
+        },
+        "IpProtocol": "tcp",
+        "FromPort": 3306,
+        "ToPort": 3306,
+        "SourceSecurityGroupId": {
+          "Ref": "TenantDatabaseNetwork"
+        }
+      }
     }
   },
   "Outputs": {
@@ -2182,18 +2462,37 @@
       "Value": "1"
     },
     "DatabaseClusterArn": {
-      "Condition": "HasDatabase",
+      "Condition": "HasAurora",
       "Value": {
         "Fn::If": [
           "CreateDatabase",
           {
-            "Fn::GetAtt": [
-              "Database",
-              "DBClusterArn"
+            "Fn::If": [
+              "CreateMySQL",
+              {
+                "Fn::GetAtt": [
+                  "MySQLDatabase",
+                  "DBInstanceArn"
+                ]
+              },
+              {
+                "Fn::GetAtt": [
+                  "Database",
+                  "DBClusterArn"
+                ]
+              }
             ]
           },
           {
-            "Ref": "ExistingDatabaseClusterArn"
+            "Fn::If": [
+              "IsMySQL",
+              {
+                "Ref": "ExistingMySQLInstanceArn"
+              },
+              {
+                "Ref": "ExistingDatabaseClusterArn"
+              }
+            ]
           }
         ]
       }
@@ -2204,9 +2503,20 @@
         "Fn::If": [
           "CreateDatabase",
           {
-            "Fn::GetAtt": [
-              "Database",
-              "Endpoint.Address"
+            "Fn::If": [
+              "CreateMySQL",
+              {
+                "Fn::GetAtt": [
+                  "MySQLDatabase",
+                  "Endpoint.Address"
+                ]
+              },
+              {
+                "Fn::GetAtt": [
+                  "Database",
+                  "Endpoint.Address"
+                ]
+              }
             ]
           },
           {
@@ -2542,6 +2852,48 @@
           "Outputs.TenantRoutingMaxServices"
         ]
       }
+    },
+    "DatabaseArn": {
+      "Condition": "HasDatabase",
+      "Value": {
+        "Fn::If": [
+          "CreateDatabase",
+          {
+            "Fn::If": [
+              "CreateMySQL",
+              {
+                "Fn::GetAtt": [
+                  "MySQLDatabase",
+                  "DBInstanceArn"
+                ]
+              },
+              {
+                "Fn::GetAtt": [
+                  "Database",
+                  "DBClusterArn"
+                ]
+              }
+            ]
+          },
+          {
+            "Fn::If": [
+              "IsMySQL",
+              {
+                "Ref": "ExistingMySQLInstanceArn"
+              },
+              {
+                "Ref": "ExistingDatabaseClusterArn"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    "DatabaseEngine": {
+      "Condition": "HasDatabase",
+      "Value": {
+        "Ref": "DatabaseEngine"
+      }
     }
   },
   "Conditions": {
@@ -2787,6 +3139,62 @@
           ]
         }
       ]
+    },
+    "IsMySQL": {
+      "Fn::Equals": [
+        {
+          "Ref": "DatabaseEngine"
+        },
+        "MySQL"
+      ]
+    },
+    "CreateMySQL": {
+      "Fn::And": [
+        {
+          "Condition": "CreateDatabase"
+        },
+        {
+          "Condition": "IsMySQL"
+        }
+      ]
+    },
+    "CreateAurora": {
+      "Fn::And": [
+        {
+          "Condition": "CreateDatabase"
+        },
+        {
+          "Fn::Not": [
+            {
+              "Condition": "IsMySQL"
+            }
+          ]
+        }
+      ]
+    },
+    "HasMySQL": {
+      "Fn::And": [
+        {
+          "Condition": "HasDatabase"
+        },
+        {
+          "Condition": "IsMySQL"
+        }
+      ]
+    },
+    "HasAurora": {
+      "Fn::And": [
+        {
+          "Condition": "HasDatabase"
+        },
+        {
+          "Fn::Not": [
+            {
+              "Condition": "IsMySQL"
+            }
+          ]
+        }
+      ]
     }
   },
   "Rules": {
@@ -2923,21 +3331,6 @@
         ]
       },
       "Assertions": [
-        {
-          "Assert": {
-            "Fn::Not": [
-              {
-                "Fn::Equals": [
-                  {
-                    "Ref": "ExistingDatabaseClusterArn"
-                  },
-                  ""
-                ]
-              }
-            ]
-          },
-          "AssertDescription": "ExistingDatabaseClusterArn is required for an existing shared database."
-        },
         {
           "Assert": {
             "Fn::Not": [
@@ -3601,6 +3994,84 @@
           "AssertDescription": "The primary certificate is already attached; select a different additional certificate."
         }
       ]
+    },
+    "ExistingMySQLArn": {
+      "RuleCondition": {
+        "Fn::And": [
+          {
+            "Fn::Equals": [
+              {
+                "Ref": "DatabaseMode"
+              },
+              "Existing"
+            ]
+          },
+          {
+            "Fn::Equals": [
+              {
+                "Ref": "DatabaseEngine"
+              },
+              "MySQL"
+            ]
+          }
+        ]
+      },
+      "Assertions": [
+        {
+          "Assert": {
+            "Fn::Not": [
+              {
+                "Fn::Equals": [
+                  {
+                    "Ref": "ExistingMySQLInstanceArn"
+                  },
+                  ""
+                ]
+              }
+            ]
+          },
+          "AssertDescription": "ExistingMySQLInstanceArn is required for the selected database engine."
+        }
+      ]
+    },
+    "ExistingAuroraArn": {
+      "RuleCondition": {
+        "Fn::And": [
+          {
+            "Fn::Equals": [
+              {
+                "Ref": "DatabaseMode"
+              },
+              "Existing"
+            ]
+          },
+          {
+            "Fn::Equals": [
+              {
+                "Ref": "DatabaseEngine"
+              },
+              "Aurora"
+            ]
+          }
+        ]
+      },
+      "Assertions": [
+        {
+          "Assert": {
+            "Fn::Not": [
+              {
+                "Fn::Equals": [
+                  {
+                    "Ref": "ExistingDatabaseClusterArn"
+                  },
+                  ""
+                ]
+              }
+            ]
+          },
+          "AssertDescription": "ExistingDatabaseClusterArn is required for the selected database engine."
+        }
+      ]
     }
   },
   "Metadata": {
@@ -3640,6 +4111,11 @@
           },
           "Parameters": [
             "DatabaseMode",
+            "DatabaseEngine",
+            "MySQLInstanceClass",
+            "MySQLAllocatedStorage",
+            "MySQLMaxAllocatedStorage",
+            "ExistingMySQLInstanceArn",
             "DatabaseEngineVersion",
             "DatabaseMinCapacity",
             "DatabaseMaxCapacity",
@@ -3879,6 +4355,9 @@
         },
         "DatabaseEngineVersion": {
           "default": "Aurora MySQL version"
+        },
+        "DatabaseEngine": {
+          "default": "Shared SQL engine"
         }
       }
     },
@@ -3966,6 +4445,9 @@
           {
             "DatabaseMode": [
               "Create"
+            ],
+            "DatabaseEngine": [
+              "Aurora"
             ]
           }
         ],
@@ -3973,6 +4455,9 @@
           {
             "DatabaseMode": [
               "Create"
+            ],
+            "DatabaseEngine": [
+              "Aurora"
             ]
           }
         ],
@@ -3980,6 +4465,9 @@
           {
             "DatabaseMode": [
               "Existing"
+            ],
+            "DatabaseEngine": [
+              "Aurora"
             ]
           }
         ],
@@ -4127,6 +4615,57 @@
           {
             "DatabaseMode": [
               "Create"
+            ],
+            "DatabaseEngine": [
+              "Aurora"
+            ]
+          }
+        ],
+        "DatabaseEngine": [
+          {
+            "DatabaseMode": [
+              "Create",
+              "Existing"
+            ]
+          }
+        ],
+        "MySQLInstanceClass": [
+          {
+            "DatabaseMode": [
+              "Create"
+            ],
+            "DatabaseEngine": [
+              "MySQL"
+            ]
+          }
+        ],
+        "MySQLAllocatedStorage": [
+          {
+            "DatabaseMode": [
+              "Create"
+            ],
+            "DatabaseEngine": [
+              "MySQL"
+            ]
+          }
+        ],
+        "MySQLMaxAllocatedStorage": [
+          {
+            "DatabaseMode": [
+              "Create"
+            ],
+            "DatabaseEngine": [
+              "MySQL"
+            ]
+          }
+        ],
+        "ExistingMySQLInstanceArn": [
+          {
+            "DatabaseMode": [
+              "Existing"
+            ],
+            "DatabaseEngine": [
+              "MySQL"
             ]
           }
         ]

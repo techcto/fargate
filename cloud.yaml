@@ -14,7 +14,7 @@ version:
             source: '951157235292.dkr.ecr.us-east-1.amazonaws.com/solodev/fargate-apphub-router:router-${Git.Version}'
             parameter: CloudImageRouter
     build:
-      # New installs use the latest verified Aurora release. Intentionally not
+      # Aurora installs use the latest verified Aurora release. Intentionally not
       # UpdateOnUpgrade: existing clusters retain their selected engine version.
       - ParameterKey: DatabaseEngineVersion
         ParameterValue: '8.4.mysql_aurora.8.4.12'

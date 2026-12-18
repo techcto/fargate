@@ -21,6 +21,11 @@ curl -fsSL https://truststore.pki.rds.amazonaws.com/global/global-bundle.pem \
   -o "$package_dir/tenant-services/global-bundle.pem"
 (cd "$package_dir/tenant-services" && zip -qr "$package_dir/tenant-services.zip" .)
 aws s3 cp "$package_dir/tenant-services.zip" "${release_prefix}/tenant-services.zip" --region "$release_region" --no-progress
+python3 -m pip install --quiet -r functions/tenant-database/requirements.txt --target "$package_dir/tenant-database"
+cp functions/tenant-database/index.py "$package_dir/tenant-database/index.py"
+cp "$package_dir/tenant-services/global-bundle.pem" "$package_dir/tenant-database/global-bundle.pem"
+(cd "$package_dir/tenant-database" && zip -qr "$package_dir/tenant-database.zip" .)
+aws s3 cp "$package_dir/tenant-database.zip" "${release_prefix}/tenant-database.zip" --region "$release_region" --no-progress
 mkdir -p "$package_dir/tenant-routing"
 cp functions/tenant-routing/index.py "$package_dir/tenant-routing/index.py"
 (cd "$package_dir/tenant-routing" && zip -qr "$package_dir/tenant-routing.zip" .)
