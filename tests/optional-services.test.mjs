@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {attachmentFromOutputs} from '../src/attachment.mjs';
 const template=JSON.parse(readFileSync(new URL('../devops/cloudformation/apphub.yaml',import.meta.url),'utf8'));
-function selected(overrides={}) {
+function selected(overrides={},resolve=false) {
  const params=Object.fromEntries(Object.entries(template.Parameters).map(([k,v])=>[k,v.Default]));Object.assign(params,overrides);
  const condition=name=>evaluate(template.Conditions[name]);
  function evaluate(value) {
@@ -26,7 +26,7 @@ function selected(overrides={}) {
    for(const x of Object.values(v))if(typeof x==='object')verify(x);
   }verify(evaluate(r.Properties));
  }
- return resources;
+ return resolve?evaluate(resources):resources;
 }
 test('compute-only AppHub provisions no optional data, HTTPS or backup services',()=>{
  const r=selected({LoadBalancerMode:'None',EnableBackups:'false',EnableApplicationBackups:'false'});
@@ -102,4 +102,15 @@ test('Aurora-to-MySQL migration keeps both databases through either active engin
  }
  const finished=selected({DatabaseMode:'Create',DatabaseEngine:'MySQL',DatabaseMigrationMode:'None'});
  assert.ok(finished.MySQLDatabase&&!finished.Database&&!finished.DatabaseWriter);
+});
+
+test('staged databases keep allocator credentials and endpoint pinned to the selected engine',()=>{
+ for(const DatabaseEngine of ['Aurora','MySQL']){
+  const r=selected({DatabaseMode:'Create',DatabaseEngine,DatabaseMigrationMode:'AuroraToMySQL'},true);
+  const active=DatabaseEngine==='MySQL'?'MySQLDatabase':'Database';
+  const env=r.TenantDatabaseProvider.Properties.Environment.Variables;
+  assert.equal(env.DATABASE_ENGINE,DatabaseEngine);
+  assert.deepEqual(env.DATABASE_HOST,{'Fn::GetAtt':[active,'Endpoint.Address']});
+  assert.deepEqual(env.ADMIN_SECRET_ARN,{'Fn::GetAtt':[active,'MasterUserSecret.SecretArn']});
+ }
 });
