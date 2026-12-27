@@ -14,7 +14,7 @@ test('Valkey uses native default-user disabling without a dummy password secret'
   assert.equal(template.Parameters.RedisMode.Default,'None');
   assert.equal(template.Parameters.DocumentDbAdminPassword.NoEcho,true);
   assert.equal(template.Resources.DocumentDbAdminSecret.Properties.GenerateSecretString,undefined);
-  assert.deepEqual(template.Resources.DocumentDbAdminSecret.Properties.Name,{'Fn::Sub':'${AWS::StackName}-documentdb-admin'});
+  assert.deepEqual(template.Resources.DocumentDbAdminSecret.Properties.Name,{'Fn::If':['HasManagedDocumentDbSecretName',{Ref:'ManagedDocumentDbSecretName'},{'Fn::Sub':'${AWS::StackName}-documentdb-admin'}]});
   assert.match(template.Resources.DocumentDbAdminSecret.Properties.SecretString['Fn::Sub'],/\$\{DocumentDbAdminPassword\}/);
   assert.ok(template.Rules.DocumentDbPasswordRequired);
 });
@@ -35,7 +35,7 @@ test('product deletion never silently detaches owned AWS resources',()=>{
 
 test("backup plan uses a valid stack-scoped AWS name",()=>{
  const t=JSON.parse(readFileSync(new URL("../devops/cloudformation/apphub.yaml",import.meta.url),"utf8"));
- assert.deepEqual(t.Resources.BackupPlan.Properties.BackupPlan.BackupPlanName,{"Fn::Sub":"${AWS::StackName}-shared-data"});
+ assert.deepEqual(t.Resources.BackupPlan.Properties.BackupPlan.BackupPlanName,{"Fn::If":["HasManagedBackupPlanName",{"Ref":"ManagedBackupPlanName"},{"Fn::Sub":"${AWS::StackName}-shared-data"}]});
 });
 
 test('tenant membership authorizes both the platform group and generated cache users',()=>{

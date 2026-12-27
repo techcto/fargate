@@ -166,3 +166,9 @@ MySQL allocation uses certificate-verified TLS on private subnets.
 MySQL has deletion protection, seven-day automated backups and a final snapshot
 on removal/replacement. Removing protection or switching engines requires a
 reviewed data migration; changing the selector does not migrate tenant data.
+
+### Adopting existing managed data
+
+When moving shared data into an AppHub stack, retain the source resources and import them before selecting managed `Create` modes. Switching from `Existing` to `Create` alone provisions new resources.
+
+`ManagedDataSubnets` keeps database, cache and EFS placement independent of application subnet expansion. Optional `ManagedDocumentDbSecretName`, `ManagedCacheName`, `ManagedBackupVaultName` and `ManagedBackupPlanName` preserve existing physical names. Empty values keep the normal stack-based defaults. Preserve the existing database engine version and administrator credential during adoption; review change sets for replacements before execution.

@@ -366,6 +366,37 @@
         "AuroraToMySQL"
       ],
       "Description": "Temporarily provision both database engines for a reviewed Aurora-to-MySQL data migration. Keep enabled through copy and verification; disable only after cutover."
+    },
+    "ManagedDataSubnets": {
+      "Type": "CommaDelimitedList",
+      "Default": "",
+      "Description": "Optional fixed subnets for managed databases, cache and files. Defaults to the application private subnets."
+    },
+    "ManagedDocumentDbSecretName": {
+      "Type": "String",
+      "Default": "",
+      "Description": "Optional fixed name for the managed DocumentDB administrator secret. Defaults to the stack-based name.",
+      "MaxLength": 512,
+      "AllowedPattern": "^$|^[A-Za-z0-9/_+=.@-]+$"
+    },
+    "ManagedCacheName": {
+      "Type": "String",
+      "Default": "",
+      "Description": "Optional fixed name for the managed cache and its user group. Defaults to the stack-based identifier.",
+      "MaxLength": 40,
+      "AllowedPattern": "^$|^[a-z][a-z0-9-]{0,39}$"
+    },
+    "ManagedBackupVaultName": {
+      "Type": "String",
+      "Default": "",
+      "Description": "Optional fixed name for the managed backup vault. Defaults to the stack-based identifier.",
+      "MaxLength": 50,
+      "AllowedPattern": "^$|^[A-Za-z0-9_-]{2,50}$"
+    },
+    "ManagedBackupPlanName": {
+      "Type": "String",
+      "Default": "",
+      "Description": "Optional fixed name for the managed backup plan. Defaults to the stack-based name."
     }
   },
   "Resources": {
@@ -378,7 +409,7 @@
         "ClusterSettings": [
           {
             "Name": "containerInsights",
-            "Value": "enabled"
+            "Value": "disabled"
           }
         ],
         "Tags": [
@@ -519,17 +550,25 @@
         "DBSubnetGroupDescription": "Private App Hub shared database subnets",
         "SubnetIds": {
           "Fn::If": [
-            "CreatePrivateNetwork",
-            [
-              {
-                "Ref": "PrivateSubnet1"
-              },
-              {
-                "Ref": "PrivateSubnet2"
-              }
-            ],
+            "HasManagedDataSubnets",
             {
-              "Ref": "PrivateSubnets"
+              "Ref": "ManagedDataSubnets"
+            },
+            {
+              "Fn::If": [
+                "CreatePrivateNetwork",
+                [
+                  {
+                    "Ref": "PrivateSubnet1"
+                  },
+                  {
+                    "Ref": "PrivateSubnet2"
+                  }
+                ],
+                {
+                  "Ref": "PrivateSubnets"
+                }
+              ]
             }
           ]
         }
@@ -945,17 +984,25 @@
         "DBSubnetGroupDescription": "App Hub private DocumentDB subnets",
         "SubnetIds": {
           "Fn::If": [
-            "CreatePrivateNetwork",
-            [
-              {
-                "Ref": "PrivateSubnet1"
-              },
-              {
-                "Ref": "PrivateSubnet2"
-              }
-            ],
+            "HasManagedDataSubnets",
             {
-              "Ref": "PrivateSubnets"
+              "Ref": "ManagedDataSubnets"
+            },
+            {
+              "Fn::If": [
+                "CreatePrivateNetwork",
+                [
+                  {
+                    "Ref": "PrivateSubnet1"
+                  },
+                  {
+                    "Ref": "PrivateSubnet2"
+                  }
+                ],
+                {
+                  "Ref": "PrivateSubnets"
+                }
+              ]
             }
           ]
         }
@@ -973,7 +1020,15 @@
           "Fn::Sub": "{\"username\":\"platformadmin\",\"password\":\"${DocumentDbAdminPassword}\"}"
         },
         "Name": {
-          "Fn::Sub": "${AWS::StackName}-documentdb-admin"
+          "Fn::If": [
+            "HasManagedDocumentDbSecretName",
+            {
+              "Ref": "ManagedDocumentDbSecretName"
+            },
+            {
+              "Fn::Sub": "${AWS::StackName}-documentdb-admin"
+            }
+          ]
         }
       }
     },
@@ -1066,17 +1121,25 @@
             0,
             {
               "Fn::If": [
-                "CreatePrivateNetwork",
-                [
-                  {
-                    "Ref": "PrivateSubnet1"
-                  },
-                  {
-                    "Ref": "PrivateSubnet2"
-                  }
-                ],
+                "HasManagedDataSubnets",
                 {
-                  "Ref": "PrivateSubnets"
+                  "Ref": "ManagedDataSubnets"
+                },
+                {
+                  "Fn::If": [
+                    "CreatePrivateNetwork",
+                    [
+                      {
+                        "Ref": "PrivateSubnet1"
+                      },
+                      {
+                        "Ref": "PrivateSubnet2"
+                      }
+                    ],
+                    {
+                      "Ref": "PrivateSubnets"
+                    }
+                  ]
                 }
               ]
             }
@@ -1101,17 +1164,25 @@
             1,
             {
               "Fn::If": [
-                "CreatePrivateNetwork",
-                [
-                  {
-                    "Ref": "PrivateSubnet1"
-                  },
-                  {
-                    "Ref": "PrivateSubnet2"
-                  }
-                ],
+                "HasManagedDataSubnets",
                 {
-                  "Ref": "PrivateSubnets"
+                  "Ref": "ManagedDataSubnets"
+                },
+                {
+                  "Fn::If": [
+                    "CreatePrivateNetwork",
+                    [
+                      {
+                        "Ref": "PrivateSubnet1"
+                      },
+                      {
+                        "Ref": "PrivateSubnet2"
+                      }
+                    ],
+                    {
+                      "Ref": "PrivateSubnets"
+                    }
+                  ]
                 }
               ]
             }
@@ -1141,24 +1212,32 @@
       "Condition": "CreateRedis",
       "Properties": {
         "UserGroupId": {
-          "Fn::Join": [
-            "",
-            [
-              "hub-",
-              {
-                "Fn::Select": [
-                  2,
+          "Fn::If": [
+            "HasManagedCacheName",
+            {
+              "Ref": "ManagedCacheName"
+            },
+            {
+              "Fn::Join": [
+                "",
+                [
+                  "hub-",
                   {
-                    "Fn::Split": [
-                      "/",
+                    "Fn::Select": [
+                      2,
                       {
-                        "Ref": "AWS::StackId"
+                        "Fn::Split": [
+                          "/",
+                          {
+                            "Ref": "AWS::StackId"
+                          }
+                        ]
                       }
                     ]
                   }
                 ]
-              }
-            ]
+              ]
+            }
           ]
         },
         "Engine": "valkey",
@@ -1174,40 +1253,56 @@
       "UpdateReplacePolicy": "Delete",
       "Properties": {
         "ServerlessCacheName": {
-          "Fn::Join": [
-            "",
-            [
-              "hub-",
-              {
-                "Fn::Select": [
-                  2,
+          "Fn::If": [
+            "HasManagedCacheName",
+            {
+              "Ref": "ManagedCacheName"
+            },
+            {
+              "Fn::Join": [
+                "",
+                [
+                  "hub-",
                   {
-                    "Fn::Split": [
-                      "/",
+                    "Fn::Select": [
+                      2,
                       {
-                        "Ref": "AWS::StackId"
+                        "Fn::Split": [
+                          "/",
+                          {
+                            "Ref": "AWS::StackId"
+                          }
+                        ]
                       }
                     ]
                   }
                 ]
-              }
-            ]
+              ]
+            }
           ]
         },
         "Engine": "valkey",
         "SubnetIds": {
           "Fn::If": [
-            "CreatePrivateNetwork",
-            [
-              {
-                "Ref": "PrivateSubnet1"
-              },
-              {
-                "Ref": "PrivateSubnet2"
-              }
-            ],
+            "HasManagedDataSubnets",
             {
-              "Ref": "PrivateSubnets"
+              "Ref": "ManagedDataSubnets"
+            },
+            {
+              "Fn::If": [
+                "CreatePrivateNetwork",
+                [
+                  {
+                    "Ref": "PrivateSubnet1"
+                  },
+                  {
+                    "Ref": "PrivateSubnet2"
+                  }
+                ],
+                {
+                  "Ref": "PrivateSubnets"
+                }
+              ]
             }
           ]
         },
@@ -1230,24 +1325,32 @@
       "UpdateReplacePolicy": "Delete",
       "Properties": {
         "BackupVaultName": {
-          "Fn::Join": [
-            "",
-            [
-              "hub-",
-              {
-                "Fn::Select": [
-                  2,
+          "Fn::If": [
+            "HasManagedBackupVaultName",
+            {
+              "Ref": "ManagedBackupVaultName"
+            },
+            {
+              "Fn::Join": [
+                "",
+                [
+                  "hub-",
                   {
-                    "Fn::Split": [
-                      "/",
+                    "Fn::Select": [
+                      2,
                       {
-                        "Ref": "AWS::StackId"
+                        "Fn::Split": [
+                          "/",
+                          {
+                            "Ref": "AWS::StackId"
+                          }
+                        ]
                       }
                     ]
                   }
                 ]
-              }
-            ]
+              ]
+            }
           ]
         }
       }
@@ -1284,7 +1387,15 @@
       "Properties": {
         "BackupPlan": {
           "BackupPlanName": {
-            "Fn::Sub": "${AWS::StackName}-shared-data"
+            "Fn::If": [
+              "HasManagedBackupPlanName",
+              {
+                "Ref": "ManagedBackupPlanName"
+              },
+              {
+                "Fn::Sub": "${AWS::StackName}-shared-data"
+              }
+            ]
           },
           "BackupPlanRule": [
             {
@@ -2389,6 +2500,48 @@
           "Ref": "TenantDatabaseNetwork"
         }
       }
+    },
+    "S3GatewayEndpoint": {
+      "Type": "AWS::EC2::VPCEndpoint",
+      "Condition": "CreatePrivateNetwork",
+      "Properties": {
+        "VpcEndpointType": "Gateway",
+        "VpcId": {
+          "Ref": "VpcId"
+        },
+        "ServiceName": {
+          "Fn::Sub": "com.amazonaws.${AWS::Region}.s3"
+        },
+        "RouteTableIds": [
+          {
+            "Ref": "PrivateRouteTable1"
+          },
+          {
+            "Ref": "PrivateRouteTable2"
+          }
+        ]
+      }
+    },
+    "DynamoDbGatewayEndpoint": {
+      "Type": "AWS::EC2::VPCEndpoint",
+      "Condition": "CreatePrivateNetwork",
+      "Properties": {
+        "VpcEndpointType": "Gateway",
+        "VpcId": {
+          "Ref": "VpcId"
+        },
+        "ServiceName": {
+          "Fn::Sub": "com.amazonaws.${AWS::Region}.dynamodb"
+        },
+        "RouteTableIds": [
+          {
+            "Ref": "PrivateRouteTable1"
+          },
+          {
+            "Ref": "PrivateRouteTable2"
+          }
+        ]
+      }
     }
   },
   "Outputs": {
@@ -3226,6 +3379,71 @@
           "Ref": "DatabaseMigrationMode"
         },
         "AuroraToMySQL"
+      ]
+    },
+    "HasManagedDataSubnets": {
+      "Fn::Not": [
+        {
+          "Fn::Equals": [
+            {
+              "Fn::Join": [
+                "",
+                {
+                  "Ref": "ManagedDataSubnets"
+                }
+              ]
+            },
+            ""
+          ]
+        }
+      ]
+    },
+    "HasManagedDocumentDbSecretName": {
+      "Fn::Not": [
+        {
+          "Fn::Equals": [
+            {
+              "Ref": "ManagedDocumentDbSecretName"
+            },
+            ""
+          ]
+        }
+      ]
+    },
+    "HasManagedCacheName": {
+      "Fn::Not": [
+        {
+          "Fn::Equals": [
+            {
+              "Ref": "ManagedCacheName"
+            },
+            ""
+          ]
+        }
+      ]
+    },
+    "HasManagedBackupVaultName": {
+      "Fn::Not": [
+        {
+          "Fn::Equals": [
+            {
+              "Ref": "ManagedBackupVaultName"
+            },
+            ""
+          ]
+        }
+      ]
+    },
+    "HasManagedBackupPlanName": {
+      "Fn::Not": [
+        {
+          "Fn::Equals": [
+            {
+              "Ref": "ManagedBackupPlanName"
+            },
+            ""
+          ]
+        }
       ]
     }
   },
@@ -4253,6 +4471,18 @@
             "EnableCdnHostnameRouting",
             "CloudImageRouter"
           ]
+        },
+        {
+          "Label": {
+            "default": "Managed data placement and names"
+          },
+          "Parameters": [
+            "ManagedDataSubnets",
+            "ManagedDocumentDbSecretName",
+            "ManagedCacheName",
+            "ManagedBackupVaultName",
+            "ManagedBackupPlanName"
+          ]
         }
       ],
       "ParameterLabels": {
@@ -4414,6 +4644,21 @@
         },
         "DatabaseEngine": {
           "default": "Shared SQL engine"
+        },
+        "ManagedDataSubnets": {
+          "default": "Managed data subnets"
+        },
+        "ManagedDocumentDbSecretName": {
+          "default": "DocumentDB administrator secret name"
+        },
+        "ManagedCacheName": {
+          "default": "Managed cache name"
+        },
+        "ManagedBackupVaultName": {
+          "default": "Backup vault name"
+        },
+        "ManagedBackupPlanName": {
+          "default": "Backup plan name"
         }
       }
     },
