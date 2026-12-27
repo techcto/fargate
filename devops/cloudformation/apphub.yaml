@@ -357,6 +357,15 @@
     "ExistingMySQLInstanceArn": {
       "Type": "String",
       "Default": ""
+    },
+    "DatabaseMigrationMode": {
+      "Type": "String",
+      "Default": "None",
+      "AllowedValues": [
+        "None",
+        "AuroraToMySQL"
+      ],
+      "Description": "Temporarily provision both database engines for a reviewed Aurora-to-MySQL data migration. Keep enabled through copy and verification; disable only after cutover."
     }
   },
   "Resources": {
@@ -3155,7 +3164,14 @@
           "Condition": "CreateDatabase"
         },
         {
-          "Condition": "IsMySQL"
+          "Fn::Or": [
+            {
+              "Condition": "IsMySQL"
+            },
+            {
+              "Condition": "MigrateAuroraToMySQL"
+            }
+          ]
         }
       ]
     },
@@ -3165,9 +3181,16 @@
           "Condition": "CreateDatabase"
         },
         {
-          "Fn::Not": [
+          "Fn::Or": [
             {
-              "Condition": "IsMySQL"
+              "Fn::Not": [
+                {
+                  "Condition": "IsMySQL"
+                }
+              ]
+            },
+            {
+              "Condition": "MigrateAuroraToMySQL"
             }
           ]
         }
@@ -3195,6 +3218,14 @@
             }
           ]
         }
+      ]
+    },
+    "MigrateAuroraToMySQL": {
+      "Fn::Equals": [
+        {
+          "Ref": "DatabaseMigrationMode"
+        },
+        "AuroraToMySQL"
       ]
     }
   },
@@ -4073,6 +4104,29 @@
           "AssertDescription": "ExistingDatabaseClusterArn is required for the selected database engine."
         }
       ]
+    },
+    "DatabaseMigrationRequiresCreatedDatabase": {
+      "RuleCondition": {
+        "Fn::Equals": [
+          {
+            "Ref": "DatabaseMigrationMode"
+          },
+          "AuroraToMySQL"
+        ]
+      },
+      "Assertions": [
+        {
+          "Assert": {
+            "Fn::Equals": [
+              {
+                "Ref": "DatabaseMode"
+              },
+              "Create"
+            ]
+          },
+          "AssertDescription": "Database migration requires AppHub-owned databases."
+        }
+      ]
     }
   },
   "Metadata": {
@@ -4123,7 +4177,8 @@
             "ExistingDatabaseClusterArn",
             "ExistingDatabaseSecretArn",
             "ExistingDatabaseEndpoint",
-            "ExistingDatabaseSecurityGroup"
+            "ExistingDatabaseSecurityGroup",
+            "DatabaseMigrationMode"
           ]
         },
         {

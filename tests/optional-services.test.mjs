@@ -93,3 +93,13 @@ test('private SQL allocator includes the complete VPC interface permission set',
  const policy=template.Resources.TenantDatabaseRole.Properties.Policies[0].PolicyDocument.Statement.at(-1)['Fn::If'][1];
  for(const action of ['ec2:CreateNetworkInterface','ec2:DescribeNetworkInterfaces','ec2:DescribeSubnets','ec2:DeleteNetworkInterface','ec2:AssignPrivateIpAddresses','ec2:UnassignPrivateIpAddresses'])assert.ok(policy.Action.includes(action));
 });
+
+// A migration must keep the source until an explicit, verified cutover completes.
+test('Aurora-to-MySQL migration keeps both databases through either active engine',()=>{
+ for(const DatabaseEngine of ['Aurora','MySQL']){
+  const r=selected({DatabaseMode:'Create',DatabaseEngine,DatabaseMigrationMode:'AuroraToMySQL'});
+  assert.ok(r.Database&&r.DatabaseWriter&&r.MySQLDatabase);
+ }
+ const finished=selected({DatabaseMode:'Create',DatabaseEngine:'MySQL',DatabaseMigrationMode:'None'});
+ assert.ok(finished.MySQLDatabase&&!finished.Database&&!finished.DatabaseWriter);
+});
