@@ -26,7 +26,7 @@ function selected(overrides={},resolve=false) {
    for(const x of Object.values(v))if(typeof x==='object')verify(x);
   }verify(evaluate(r.Properties));
  }
- return resolve?evaluate(resources):resources;
+ return resolve?Object.fromEntries(Object.entries(resources).map(([name,r])=>[name,{...r,Properties:evaluate(r.Properties)}])):resources;
 }
 test('compute-only AppHub provisions no optional data, HTTPS or backup services',()=>{
  const r=selected({LoadBalancerMode:'None',EnableBackups:'false',EnableApplicationBackups:'false'});
